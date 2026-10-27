@@ -913,6 +913,10 @@ static int ohci_isr_call(int index)
     uint32_t routine, context;
     recomp_func_t fn;
     uint8_t *mem;
+    int slot;
+    int cpu_token;
+    int claimed;
+    XboxGuestCpuState saved;
 
     if (!kinterrupt)
         return -1;                      /* nothing connected yet            */
@@ -1445,6 +1449,7 @@ void xbox_OhciInit(void)
     ohci_reset(&s_hc[0], XBOX_OHCI0_BASE, 0);
     ohci_reset(&s_hc[1], XBOX_OHCI1_BASE, 1);
 
+#if defined(_WIN32) || defined(__x86_64__)
     /* The registers have to fault to be answered. The MCPX aperture is mapped
      * as plain committed memory, so both blocks are made inaccessible here and
      * the title's fault handler (a VEH on Windows, a SIGBUS/SIGSEGV handler on
@@ -1483,6 +1488,7 @@ void xbox_OhciInit(void)
             XBOX_OHCI0_BASE, XBOX_OHCI1_BASE, OHCI_PORTS);
     fflush(stderr);
 
+#if defined(_WIN32) || defined(__x86_64__)
     {
         HANDLE th = CreateThread(NULL, 0, ohci_thread, NULL, 0, NULL);
         if (th)
