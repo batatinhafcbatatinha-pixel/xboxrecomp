@@ -30,7 +30,6 @@ static int g_mmio_decode_fail = 0;
  * outside the Win32 guard. */
 
 #if defined(_WIN32) || defined(__x86_64__)
-
 /* PVIDEO's registers are written by the title's thread through the MMIO
  * hook and read by the window thread for scanout. */
 static SRWLOCK g_pvideo_lock = SRWLOCK_INIT;
