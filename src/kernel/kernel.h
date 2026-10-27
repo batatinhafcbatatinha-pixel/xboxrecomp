@@ -403,6 +403,16 @@ typedef VOID (__stdcall *PXBOX_SYSTEM_ROUTINE)(PVOID StartContext);
  * the layout and the bridges cannot disagree about where it is. */
 #define XBOX_CONTIG_BASE 0x80000000u
 #define XBOX_CONTIG_SIZE (64u * 1024u * 1024u)
+#ifndef XBOX_LOWRAM_PHYS_TAG
+/* Low RAM (identity-mapped VAs) and the contiguous window are separate
+ * storage here, though on hardware both are the same physical bytes, so a
+ * bare physical number is ambiguous between them. MmGetPhysicalAddress tags
+ * low-RAM results with this otherwise unused bit; bus masters (APU, OHCI)
+ * resolve tagged addresses to low RAM and untagged ones as before. Without
+ * it DirectSound's GP scratch, built in low RAM, was DMA'd by the DSP into
+ * the game's contiguous heap at the same number. */
+#define XBOX_LOWRAM_PHYS_TAG 0x40000000u
+#endif
 
 /* Called around host I/O that writes guest memory from kernel mode (ReadFile
  * into a guest buffer): done = 0 right before, 1 right after. A host module

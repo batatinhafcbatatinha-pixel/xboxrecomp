@@ -688,6 +688,49 @@ static void strip_trailing_slash(char* s)
         s[len - 1] = '\0';
 }
 
+/* Xbox file names are case-insensitive and a title's own spelling rarely
+ * matches the disc's (D:\DATA\fe.viv for data/aptanims/FE.VIV). When the
+ * path as written does not exist, each component after the first `keep`
+ * characters (the host base directory) is looked up case-insensitively; a
+ * component with no match (a file about to be created) is left as it is. */
+static void resolve_case(char* path, size_t keep)
+{
+    struct stat st;
+    char* p;
+    if (stat(path, &st) == 0 || keep >= strlen(path))
+        return;
+    p = path + keep;
+    while (*p == '/')
+        p++;
+    while (*p) {
+        char* end = strchr(p, '/');
+        char saved = end ? *end : '\0';
+        DIR* d;
+        struct dirent* de;
+        if (end)
+            *end = '\0';
+        if (stat(path, &st) != 0) {
+            /* This component as spelled is missing: find it in its parent. */
+            char* slash = p - 1;
+            *slash = '\0';
+            d = opendir(slash == path ? "/" : path);
+            *slash = '/';
+            if (d) {
+                while ((de = readdir(d)) != NULL)
+                    if (!strcasecmp(de->d_name, p) && strlen(de->d_name) == strlen(p)) {
+                        memcpy(p, de->d_name, strlen(p));
+                        break;
+                    }
+                closedir(d);
+            }
+        }
+        if (!end)
+            break;
+        *end = saved;
+        p = end + 1;
+    }
+}
+
 /* Recursively create a directory and all missing parents. */
 static void mkdir_p(const char* path)
 {
