@@ -136,7 +136,9 @@ static const struct { uint32_t m; const char *name; } NV097_NAMES[] = {
     { 0x1D8C, "SET_CLEAR_DEPTH" },
     { 0x1D90, "SET_COLOR_CLEAR_VALUE" },
     { 0x1D94, "CLEAR_SURFACE" },
-    { 0x1D6C, "SET_ZSTENCIL_CLEAR" },
+    { 0x01A4, "SET_CONTEXT_DMA_SEMAPHORE" },
+    { 0x1D6C, "SET_SEMAPHORE_OFFSET" },
+    { 0x1D70, "BACK_END_WRITE_SEMAPHORE_RELEASE" },
     { 0x0B80, "SET_TRANSFORM_PROGRAM" },
     { 0x0B00, "SET_TRANSFORM_CONSTANT" },
     { 0x1720, "SET_VERTEX_DATA_ARRAY_OFFSET" },
@@ -164,7 +166,14 @@ static const char *nv097_name(uint32_t m)
     return "";
 }
 
+static void scan_report_body(void);
 void nv2a_pb_scan_report(void)
+{
+    scan_report_body();
+    fflush(stderr);                     /* stderr is buffered; see main.c */
+}
+
+static void scan_report_body(void)
 {
     int i;
 

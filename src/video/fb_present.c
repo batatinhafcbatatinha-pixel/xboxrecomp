@@ -153,11 +153,12 @@ void xbox_FramebufferWindowSetAA(uint32_t sy)
 }
 
 /* Called by the pushbuffer executor when the title flips. */
-void xbox_FramebufferWindowPresent(uint32_t fb_va, uint32_t pitch)
+void xbox_FramebufferWindowPresentSurface(uint32_t fb_va, uint32_t pitch,
+                                           uint32_t bpp, uint32_t sx, uint32_t sy)
 {
     const uint8_t *src;
     LONG next;
-    uint32_t bpp, x, y;
+    uint32_t x, y;
 
     if (!s_fb_running || !fb_va || !pitch)
         return;
@@ -174,13 +175,35 @@ void xbox_FramebufferWindowPresent(uint32_t fb_va, uint32_t pitch)
             return;
         }
     }
-    bpp = pitch / s_fb_width;
     src = (const uint8_t *)((uintptr_t)fb_va + xbox_GetMemoryOffset());
     for (y = 0; y < s_fb_height; y++) {
         const uint8_t *row = src + (size_t)y * pitch * (bpp == 8 ? s_fb_aa_sy : 1);
         uint32_t *dst = s_present[next] + (size_t)y * s_fb_width;
 
-        if (bpp == 4) {
+        if (sx > 1 || sy > 1) {
+            for (x = 0; x < s_fb_width; ++x) {
+                uint32_t sums[3] = {0, 0, 0};
+                for (unsigned iy = 0; iy < sy; ++iy) {
+                    const uint8_t *sample_row = row + (size_t)iy * pitch;
+                    for (unsigned ix = 0; ix < sx; ++ix) {
+                        unsigned col = x * sx + ix;
+                        uint32_t v;
+                        if (bpp == 4) v = ((const uint32_t *)sample_row)[col];
+                        else {
+                            uint16_t t = ((const uint16_t *)sample_row)[col];
+                            v = ((t & 31) * 255 / 31)
+                              | ((((t >> 5) & 63) * 255 / 63) << 8)
+                              | ((((t >> 11) & 31) * 255 / 31) << 16);
+                        }
+                        sums[0] += v & 255;
+                        sums[1] += (v >> 8) & 255;
+                        sums[2] += (v >> 16) & 255;
+                    }
+                }
+                unsigned count = sx * sy;
+                dst[x] = (sums[0] / count) | ((sums[1] / count) << 8) | ((sums[2] / count) << 16);
+            }
+        } else if (bpp == 4) {
             memcpy(dst, row, (size_t)s_fb_width * 4);
         } else if (bpp == 8) {
             /* 2x-wide anti-aliased 32-bit surface: every other pixel, as in
@@ -500,6 +523,9 @@ static DWORD WINAPI fb_thread(LPVOID unused)
     int fb_pinned;
 
     (void)unused;
+    fb_publication_ready();
+    QueryPerformanceFrequency(&poll_frequency);
+    QueryPerformanceCounter(&next_poll);
 
     {
         WNDCLASSA wc;
@@ -645,8 +671,9 @@ void xbox_FramebufferWindowStart(void)
 {
     HANDLE th;
 
-    if (!getenv("RECOMP_FB_WINDOW"))
+    if (!getenv("RECOMP_FB_WINDOW") || getenv("RECOMP_HLE_PRIMARY"))
         return;
+    fb_publication_ready();
     if (InterlockedCompareExchange(&s_fb_running, 1, 0) != 0)
         return;
     th = CreateThread(NULL, 0, fb_thread, NULL, 0, NULL);
