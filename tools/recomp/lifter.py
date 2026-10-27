@@ -1464,7 +1464,7 @@ class Lifter:
         # flags are read (FunctionTranslator._flag_boundaries).
         self.flag_publish_sites = frozenset()
         self.flag_live_returns = frozenset()
-        self.publishes_ebp = False  # Set per-function: has a real frame
+        self.publishes_ebp = False  # Set per-function: has a local architectural EBP
         self.trace_exit_name = None  # Set per-function when traced
         self.force_return_value = None   # Set per-function by --force-return
         # Every direct call target we emit a name for, as {addr: name}. The
@@ -1555,6 +1555,22 @@ class Lifter:
         if m in ("cli", "sti"):
             return [f"guest_cpu_{m}(); /* {m}: guest interrupt flag */"]
 
+        # Port I/O is only used by the Xbox hardware-facing code paths. The
+        # host runtime models those devices through memory-mapped bridges, so
+        # x86 port reads have no backing device here. Return zero for reads
+        # rather than leaving a stale register byte that can keep a poll loop
+        # alive forever; writes are intentionally ignored and preserve flags.
+        if m == "in" and nops >= 1 and ops[0].type == "reg":
+            dst = ops[0].reg
+            if dst in ("al", "ax", "eax"):
+                width = {"al": 8, "ax": 16, "eax": 32}[dst]
+                if width == 8:
+                    return ["SET_LO8(eax, 0); /* in port: no host device */"]
+                if width == 16:
+                    return ["SET_LO16(eax, 0); /* in port: no host device */"]
+                return ["eax = 0; /* in port: no host device */"]
+        if m == "out":
+            return ["/* out port: host device bridge */"]
 
         # ── Data movement ──
         if m == "mov":

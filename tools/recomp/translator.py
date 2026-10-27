@@ -59,6 +59,22 @@ def _yield_guest_backedges(statements, branch_address, local_labels):
             for statement in statements]
 
 
+def _yield_guest_backedges(statements, branch_address, local_labels):
+    """Yield only on taken local backedges, after evaluating their condition.
+
+    Operate on lifted statements so fused CMP/Jcc, LOOP and switch cases all
+    use the same rule. The braces preserve an enclosing single-statement if
+    or case. The runtime hook must preserve all guest register/flag state.
+    """
+    def replace(match):
+        target = int(match.group(1), 16)
+        if target <= branch_address and target in local_labels:
+            return ("{ guest_cpu_yield(); " + match.group(0) + " }")
+        return match.group(0)
+    return [re.sub(r"goto loc_([0-9A-Fa-f]{8});", replace, statement)
+            for statement in statements]
+
+
 def _merge_flag_states(states):
     """Merge comparable snapshots without requiring identical source operands.
 
