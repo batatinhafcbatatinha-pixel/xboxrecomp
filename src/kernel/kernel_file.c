@@ -22,6 +22,8 @@
 
 xbox_guest_write_hook_fn volatile g_xbox_guest_write_hook;
 
+xbox_guest_write_hook_fn volatile g_xbox_guest_write_hook;
+
 #if !defined(_WIN32)
 #include <fcntl.h>
 #include <unistd.h>
