@@ -31,6 +31,25 @@ FUNCTION_ENDS = {
 }
 
 
+def parallel_args(jobs):
+    """The jobs option of a build command.
+
+    Under the launcher's worker monitor (PORT_WORKERS_AUTO=1 and a jobserver in MAKEFLAGS; port-installer's
+    setup/port_workers.py) there is none: Ninja takes its jobs from the jobserver, which the monitor moves with the
+    free RAM and the CPU. Otherwise it is the number given."""
+    if os.environ.get('PORT_WORKERS_AUTO') == '1' and 'jobserver-auth' in os.environ.get('MAKEFLAGS', ''):
+        return []
+    return ['--parallel', str(jobs)]
+
+
+def env_jobs():
+    """PORT_JOBS: the number of jobs the launcher's setup chose (0 when it is not set)."""
+    try:
+        return max(0, int(os.environ.get('PORT_JOBS', '0')))
+    except ValueError:
+        return 0
+
+
 def run(args, cwd, env):
     print('Running:', ' '.join(map(str, args)), flush=True)
     subprocess.run(list(map(str, args)), cwd=cwd, env=env, check=True)
@@ -128,7 +147,7 @@ def main():
     parser.add_argument('--vkd3d-dir', type=Path, help='Linux, macOS: vkd3d prefix (include/vkd3d, lib/libvkd3d-shader)')
     parser.add_argument('--dxmt-dir', type=Path, help='macOS: DXMT prefix from tools/macos/build-deps.sh')
     parser.add_argument('--reuse-generated', action='store_true', help='Skip the translation after a completed one')
-    parser.add_argument('--jobs', type=int, default=max(1, (os.cpu_count() or 4) - 2))
+    parser.add_argument('--jobs', type=int, default=env_jobs() or max(1, (os.cpu_count() or 4) - 2))
     args = parser.parse_args()
     game_files = args.game_files.resolve()
     problems = validate_game.validate(game_files)
@@ -168,7 +187,7 @@ def main():
             raise ValueError('macOS: pass --dxmt-dir and --vkd3d-dir (see MACOS.md)')
         configure += ['-DDXMT_DIR=' + str(args.dxmt_dir.resolve()), '-DCMAKE_OSX_ARCHITECTURES=x86_64']
     run(configure, local, env)
-    run([cmake, '--build', build, '--parallel', str(args.jobs), '--target', 'fifastreet_recomp'], local, env)
+    run([cmake, '--build', build, *parallel_args(args.jobs), '--target', 'fifastreet_recomp'], local, env)
     if os.name == 'nt':
         sys.path.insert(0, str(Path(__file__).resolve().parent))
         __import__('fetch_pad_support').install(build, sdl3=True)

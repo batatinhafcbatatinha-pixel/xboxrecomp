@@ -18,6 +18,25 @@ RSPEC = importlib.util.spec_from_file_location('relocate', ROOT / 'street1/regio
 RELOCATE = importlib.util.module_from_spec(RSPEC)
 RSPEC.loader.exec_module(RELOCATE)
 
+def parallel_args(jobs):
+    """The jobs option of a build command.
+
+    Under the launcher's worker monitor (PORT_WORKERS_AUTO=1 and a jobserver in MAKEFLAGS; port-installer's
+    setup/port_workers.py) there is none: Ninja takes its jobs from the jobserver, which the monitor moves with the
+    free RAM and the CPU. Otherwise it is the number given."""
+    if os.environ.get('PORT_WORKERS_AUTO') == '1' and 'jobserver-auth' in os.environ.get('MAKEFLAGS', ''):
+        return []
+    return ['--parallel', str(jobs)]
+
+
+def env_jobs():
+    """PORT_JOBS: the number of jobs the launcher's setup chose (0 when it is not set)."""
+    try:
+        return max(0, int(os.environ.get('PORT_JOBS', '0')))
+    except ValueError:
+        return 0
+
+
 def identify(xbe):
     """Which supported release this executable is, or a clear refusal."""
     digest = hashlib.sha256(xbe.read_bytes()).hexdigest()
@@ -95,7 +114,7 @@ def main():
     parser.add_argument('--dxvk-native-dir', type=Path)
     parser.add_argument('--vkd3d-dir', type=Path)
     parser.add_argument('--dxmt-dir', type=Path, help='macOS: DXMT prefix from tools/macos/build-deps.sh')
-    parser.add_argument('--jobs', type=int, default=4, help='Parallel compiler jobs (about 2 GB of memory each)')
+    parser.add_argument('--jobs', type=int, default=env_jobs() or 4, help='Parallel compiler jobs (about 2 GB of memory each)')
     args = parser.parse_args()
     assets = args.game_files.resolve()
     xbe = assets / 'default.xbe'
@@ -132,7 +151,7 @@ def main():
             raise ValueError('macOS: pass --dxmt-dir and --vkd3d-dir (see MACOS.md)')
         configure += ['-DDXMT_DIR=' + str(args.dxmt_dir.resolve()), '-DCMAKE_OSX_ARCHITECTURES=x86_64']
     run(configure, ROOT, env)
-    run([cmake, '--build', local / 'build', '--parallel', str(args.jobs), '--target', 'fifastreet_recomp'], ROOT, env)
+    run([cmake, '--build', local / 'build', *parallel_args(args.jobs), '--target', 'fifastreet_recomp'], ROOT, env)
     if os.name == 'nt':
         sys.path.insert(0, str(Path(__file__).resolve().parent))
         __import__('fetch_pad_support').install(local / 'build', sdl3=True)

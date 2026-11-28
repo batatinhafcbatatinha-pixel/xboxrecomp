@@ -14,6 +14,25 @@ import sys
 REPO = Path(__file__).resolve().parents[2]
 
 
+def parallel_args(jobs):
+    """The jobs option of a build command.
+
+    Under the launcher's worker monitor (PORT_WORKERS_AUTO=1 and a jobserver in MAKEFLAGS; port-installer's
+    setup/port_workers.py) there is none: Ninja takes its jobs from the jobserver, which the monitor moves with the
+    free RAM and the CPU. Otherwise it is the number given."""
+    if os.environ.get('PORT_WORKERS_AUTO') == '1' and 'jobserver-auth' in os.environ.get('MAKEFLAGS', ''):
+        return []
+    return ['--parallel', str(jobs)]
+
+
+def env_jobs():
+    """PORT_JOBS: the number of jobs the launcher's setup chose (0 when it is not set)."""
+    try:
+        return max(0, int(os.environ.get('PORT_JOBS', '0')))
+    except ValueError:
+        return 0
+
+
 def call(command, root, env):
     subprocess.run([str(part) for part in command], cwd=root, env=env, check=True)
 
@@ -90,7 +109,7 @@ def build(root, jobs, extra, env):
         out = root / '.local/build'
         call(['cmake', '-S', project, '-B', out, '-G', 'Ninja', '-DCMAKE_BUILD_TYPE=Release',
               '-DCMAKE_C_COMPILER=clang', *options, *extra], root, env)
-        call(['cmake', '--build', out, '--parallel', jobs], root, env)
+        call(['cmake', '--build', out, *parallel_args(jobs)], root, env)
 
 
 def play(root, extra, env):
@@ -125,7 +144,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('action', choices=['build', 'play'])
     parser.add_argument('--root', type=Path, required=True)
-    parser.add_argument('--jobs', type=int, default=int(os.environ.get('JOBS', '2')))
+    parser.add_argument('--jobs', type=int, default=int(os.environ.get('JOBS') or env_jobs() or 2))
     args, extra = parser.parse_known_args()
     if os.name == 'nt':
         parser.error('Use the existing Windows scripts on Windows.')

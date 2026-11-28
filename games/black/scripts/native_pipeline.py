@@ -18,6 +18,25 @@ WINDOWS = os.name == 'nt'
 BUILD = Path(os.environ.get('BLACK_BUILD_ROOT', str(PROJECT / ('out' if WINDOWS else 'out-linux')))).resolve()
 
 
+def parallel_args(jobs):
+    """The jobs option of a build command.
+
+    Under the launcher's worker monitor (PORT_WORKERS_AUTO=1 and a jobserver in MAKEFLAGS; port-installer's
+    setup/port_workers.py) there is none: Ninja takes its jobs from the jobserver, which the monitor moves with the
+    free RAM and the CPU. Otherwise it is the number given."""
+    if os.environ.get('PORT_WORKERS_AUTO') == '1' and 'jobserver-auth' in os.environ.get('MAKEFLAGS', ''):
+        return []
+    return ['--parallel', str(jobs)]
+
+
+def env_jobs():
+    """PORT_JOBS: the number of jobs the launcher's setup chose (0 when it is not set)."""
+    try:
+        return max(0, int(os.environ.get('PORT_JOBS', '0')))
+    except ValueError:
+        return 0
+
+
 def guard():
     size = sum(p.stat().st_size for p in PROJECT.rglob('*') if p.is_file())
     if not BUILD.is_relative_to(PROJECT):
@@ -139,7 +158,7 @@ def main():
          # e.g. BLACK_CMAKE_ARGS="-DDXVK_NATIVE_DIR=... -DVKD3D_DIR=..." on Linux
          *shlex.split(os.environ.get('BLACK_CMAKE_ARGS', ''))], ROOT, 'native-configure.log')
     if args.stage == 'build':
-        run(['cmake', '--build', BUILD, '--parallel', os.environ.get('BLACK_BUILD_JOBS', '2')], ROOT, 'native-build.log')
+        run(['cmake', '--build', BUILD, *parallel_args(os.environ.get('BLACK_BUILD_JOBS') or env_jobs() or 2)], ROOT, 'native-build.log')
         (ROOT / 'build-location.txt').write_text(str(BUILD) + '\n', encoding='utf-8')
 
 
