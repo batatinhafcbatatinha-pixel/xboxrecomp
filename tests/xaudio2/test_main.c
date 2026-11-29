@@ -1,18 +1,28 @@
 /* Windows only: the XAudio2 backend is COM and Windows-only; POSIX hosts use the SDL2
- * backend in apu_sdl.c.
+ * backend in apu_sdl2.c.
  */
 #if defined(_WIN32)
 /* Windows SDK only; no audio device required.
  * cmake -S tests/xaudio2 -B build/xaudio2-test
  * cmake --build build/xaudio2-test --config Debug
  * ctest --test-dir build/xaudio2-test -C Debug --output-on-failure
+ *
+ * The backend (src/apu/apu_xaudio2.c) queues every submission as its own
+ * buffer in a ring of XA2_NUM_BUFS (32) slots of up to XA2_BUF_SAMPLES (1024),
+ * bounds the queue in samples (XA2_MAX) and in buffers (two slots spare),
+ * restarts a starved voice with a cushion of silence, and nudges the playback
+ * rate toward XA2_TARGET queued samples.
  */
 #define COBJMACROS
 #include <windows.h>
 #include <xaudio2.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+#define FAKE_SLOTS 32          /* the backend's XA2_NUM_BUFS */
+#define FAKE_BUF_BYTES (1024 * 4)
 
 static HRESULT com_result, create_result, master_result, source_result;
 static HRESULT start_result, submit_result;
@@ -22,10 +32,12 @@ static IXAudio2MasteringVoice master;
 static IXAudio2SourceVoice source;
 static IXAudio2MasteringVoiceVtbl master_vtable;
 static IXAudio2SourceVoiceVtbl source_vtable;
-static const BYTE *queued[8];
-static BYTE snapshots[8][4096 * 4];
-static UINT32 queued_bytes[8], queue_count;
-static UINT32 max_queue = 3;   /* the buffer count the backend was given */
+static const BYTE *queued[FAKE_SLOTS];
+static BYTE snapshots[FAKE_SLOTS][FAKE_BUF_BYTES];
+static UINT32 queued_bytes[FAKE_SLOTS], queue_count;
+static UINT64 played;          /* samples the fake voice has consumed */
+static float last_ratio, last_volume;
+static int ratio_calls, volume_calls;
 
 #define CHECK(test) do { if (!(test)) { \
     fprintf(stderr, "FAIL line %d: %s\n", __LINE__, #test); failures++; \
@@ -68,28 +80,60 @@ static void STDMETHODCALLTYPE destroy_source(IXAudio2SourceVoice *voice)
     queue_count = 0;
 }
 
+/* No buffer the voice still holds was overwritten by a later submission. */
 static void check_queued(void)
 {
     for (UINT32 i = 0; i < queue_count; i++)
         CHECK(memcmp(queued[i], snapshots[i], queued_bytes[i]) == 0);
 }
 
-static void fake_state(XAUDIO2_VOICE_STATE *state)
+static void fake_state(XAUDIO2_VOICE_STATE *state, UINT32 flags)
 {
     memset(state, 0, sizeof(*state));
     state->BuffersQueued = queue_count;
+    if (!(flags & XAUDIO2_VOICE_NOSAMPLESPLAYED))
+        state->SamplesPlayed = played;
 }
 
 static HRESULT fake_submit(const XAUDIO2_BUFFER *buffer)
 {
     check_queued();
     if (FAILED(submit_result)) return submit_result;
-    CHECK(queue_count < max_queue);
-    if (queue_count >= max_queue) return E_FAIL;
+    CHECK(queue_count < FAKE_SLOTS);
+    CHECK(buffer->AudioBytes <= FAKE_BUF_BYTES);
+    if (queue_count >= FAKE_SLOTS || buffer->AudioBytes > FAKE_BUF_BYTES) return E_FAIL;
     queued[queue_count] = buffer->pAudioData;
     queued_bytes[queue_count] = buffer->AudioBytes;
     memcpy(snapshots[queue_count], buffer->pAudioData, buffer->AudioBytes);
     queue_count++;
+    return S_OK;
+}
+
+/* The voice finishes its oldest buffer. */
+static void play_one(void)
+{
+    if (!queue_count) return;
+    played += queued_bytes[0] / 4;
+    for (UINT32 i = 0; i + 1 < queue_count; i++) {
+        queued[i] = queued[i + 1];
+        queued_bytes[i] = queued_bytes[i + 1];
+        memcpy(snapshots[i], snapshots[i + 1], queued_bytes[i]);
+    }
+    queue_count--;
+}
+
+static HRESULT fake_ratio(float ratio)
+{
+    last_ratio = ratio;
+    ratio_calls++;
+    return S_OK;
+}
+
+static HRESULT fake_volume(IXAudio2MasteringVoice *voice, float volume)
+{
+    CHECK(voice == &master);
+    last_volume = volume;
+    volume_calls++;
     return S_OK;
 }
 
@@ -110,16 +154,14 @@ static HRESULT fake_submit(const XAUDIO2_BUFFER *buffer)
 #undef IXAudio2SourceVoice_FlushSourceBuffers
 #define IXAudio2SourceVoice_FlushSourceBuffers(...) ((void)0)
 #undef IXAudio2SourceVoice_GetState
-#define IXAudio2SourceVoice_GetState(source, state, ...) fake_state(state)
+#define IXAudio2SourceVoice_GetState(source, state, flags) fake_state(state, flags)
 #undef IXAudio2SourceVoice_SubmitSourceBuffer
 #define IXAudio2SourceVoice_SubmitSourceBuffer(source, buffer, ...) fake_submit(buffer)
+#undef IXAudio2SourceVoice_SetFrequencyRatio
+#define IXAudio2SourceVoice_SetFrequencyRatio(source, ratio, ...) fake_ratio(ratio)
+#undef IXAudio2MasteringVoice_SetVolume
+#define IXAudio2MasteringVoice_SetVolume(voice, volume, ...) fake_volume(voice, volume)
 #include "../../src/apu/apu_xaudio2.c"
-
-/* xa2_init reads the buffer variables on each call. */
-static void put_env(const char *assignment)
-{
-    _putenv(assignment);
-}
 
 static void reset(void)
 {
@@ -128,11 +170,19 @@ static void reset(void)
     g_xa2_master = NULL;
     g_xa2_source = NULL;
     g_xa2_initialized = 0;
-    g_xa2_fill = 0;
-    g_xa2_underruns = 0;
-    g_xa2_dry = 0;
+    g_xa2_next_buf = 0;
+    g_xa2_frames_written = 0;
+    memset(g_xa2_size, 0, sizeof(g_xa2_size));
+    g_xa2_avg = XA2_TARGET;
+    g_xa2_ratio = 1.0f;
+    g_xa2_underruns = g_xa2_drops = g_xa2_submits = 0;
+    g_xa2_volume = -1.0f;
+    g_xa2_drain_expected = 0;
     com_refs = releases = master_destroys = source_destroys = 0;
     queue_count = 0;
+    played = 0;
+    last_ratio = last_volume = 0.0f;
+    ratio_calls = volume_calls = 0;
     com_result = create_result = master_result = source_result = S_OK;
     start_result = submit_result = S_OK;
 }
@@ -156,16 +206,24 @@ static void check_init_failures(HRESULT com_hr)
     }
 }
 
+static int all_bytes(const BYTE *p, UINT32 n, BYTE value)
+{
+    for (UINT32 i = 0; i < n; i++)
+        if (p[i] != value) return 0;
+    return 1;
+}
+
 int main(void)
 {
+    static int16_t samples[2048][2];
+    static int16_t period[256][2];
+
     master_vtable.DestroyVoice = destroy_master;
     source_vtable.DestroyVoice = destroy_source;
     master.lpVtbl = &master_vtable;
     source.lpVtbl = &source_vtable;
-    /* The ring cases below were written for 3 x 1024; pin them there. The
-     * defaults and the override are checked at the end. */
-    put_env("RECOMP_AUDIO_BUF_SAMPLES=1024");
-    put_env("RECOMP_AUDIO_BUF_COUNT=3");
+
+    /* Startup failures release what was created, in order. */
     check_init_failures(S_OK);
     check_init_failures(S_FALSE);
     check_init_failures(RPC_E_CHANGED_MODE);
@@ -173,12 +231,26 @@ int main(void)
     com_result = E_FAIL;
     CHECK(xa2_init() == 0 && !xa2_is_active() && com_refs == 0);
 
+    /* The fixed contract: 1024-sample buffers, a high mark at XA2_TARGET. */
     reset();
+    CHECK(xa2_submit_samples(&samples[0][0], 256) == 0);   /* not initialized */
+    CHECK(xa2_queued_samples() == 0 && xa2_samples_played() == 0);
     CHECK(xa2_init() == 1 && xa2_is_active());
     CHECK(xa2_init() == 1 && com_refs == 1);
-    int16_t samples[1024][2];
+    CHECK(xa2_get_buffer_size() == 1024);
+    CHECK(xa2_get_buffer_count() == 2);
+    {
+        int low, high;
+        xa2_pacing_marks(xa2_get_buffer_size(), xa2_get_buffer_count(), 256, &low, &high);
+        CHECK(high == 2048 && low == 1024);
+    }
+
+    /* Each submission is queued at once as its own buffer, clamped to 1024
+     * samples; a refused submission changes nothing. */
     memset(samples, 1, sizeof(samples));
-    CHECK(xa2_submit_samples(&samples[0][0], 1024) == 1);
+    CHECK(xa2_submit_samples(&samples[0][0], 256) == 1);
+    CHECK(queue_count == 1 && queued_bytes[0] == 256 * 4);
+    CHECK(xa2_queued_samples() == 256);
     submit_result = E_FAIL;
     for (int i = 0; i < 3; i++) {
         memset(samples, 2 + i, sizeof(samples));
@@ -187,212 +259,152 @@ int main(void)
         check_queued();
     }
     submit_result = S_OK;
-    CHECK(xa2_submit_samples(&samples[0][0], 1024) == 1);
-    CHECK(xa2_submit_samples(&samples[0][0], 1024) == 1);
+    memset(samples, 7, sizeof(samples));
+    CHECK(xa2_submit_samples(&samples[0][0], 2048) == 1);
+    CHECK(queue_count == 2 && queued_bytes[1] == 1024 * 4);
+    CHECK(all_bytes(snapshots[1], queued_bytes[1], 7));
+    CHECK(xa2_queued_samples() == 256 + 1024);
+    CHECK(g_xa2_frames_written == 2);
+
+    /* Bounded in samples: refused once more than XA2_MAX (8192) are queued. */
+    for (int i = 0; i < 7; i++)
+        CHECK(xa2_submit_samples(&samples[0][0], 1024) == 1);
+    CHECK(xa2_queued_samples() == 256 + 8 * 1024);
     CHECK(xa2_submit_samples(&samples[0][0], 1024) == 0);
-    CHECK(g_xa2_frames_written == 3);
+    CHECK(queue_count == 9 && g_xa2_drops == 1);
     check_queued();
-    /* Complete the oldest buffer, then wrap the ring into that free slot. */
-    for (UINT32 i = 0; i < 2; i++) {
-        queued[i] = queued[i + 1];
-        queued_bytes[i] = queued_bytes[i + 1];
-        memcpy(snapshots[i], snapshots[i + 1], queued_bytes[i]);
-    }
-    queue_count--;
-    memset(samples, 9, sizeof(samples));
+    play_one();                                       /* 8192 left: accepted */
     CHECK(xa2_submit_samples(&samples[0][0], 1024) == 1);
-    check_queued();
+    CHECK(xa2_samples_played() == 256);
     xa2_shutdown();
     CHECK(!xa2_is_active() && releases == 1);
     CHECK(master_destroys == 1 && source_destroys == 1);
     xa2_shutdown();
     CHECK(releases == 1 && master_destroys == 1 && source_destroys == 1);
 
-    /* The monitor hands over one 256-sample EP period at a time. Periods
-     * accumulate in the device buffer: nothing is queued until it is full,
-     * and then it holds the periods in order. */
+    /* Bounded in buffers: two of the 32 slots stay spare, so short buffers
+     * stop at 30 even below XA2_MAX; the ring then wraps without
+     * overwriting a buffer the voice still holds. */
     reset();
     CHECK(xa2_init() == 1);
-    {
-        int16_t period[256][2];
-        for (int p = 0; p < 4; p++) {
-            memset(period, 0x10 + p, sizeof(period));
-            CHECK(xa2_submit_samples(&period[0][0], 256) == 1);
-            CHECK(queue_count == (p == 3 ? 1u : 0u));
-        }
-        CHECK(queued_bytes[0] == 1024 * 4);
-        for (int p = 0; p < 4; p++)
-            CHECK(snapshots[0][p * 1024] == 0x10 + p
-                  && snapshots[0][p * 1024 + 1023] == 0x10 + p);
-        CHECK(g_xa2_next_buf == 1 && g_xa2_fill == 0);
+    for (int i = 0; i < 30; i++) {
+        memset(period, i + 1, sizeof(period));
+        CHECK(xa2_submit_samples(&period[0][0], 256) == 1);
     }
+    CHECK(xa2_submit_samples(&period[0][0], 256) == 0);
+    CHECK(queue_count == 30 && g_xa2_drops == 1);
+    for (int round = 0; round < 70; round++) {
+        play_one();
+        memset(period, 0x40 + round, sizeof(period));
+        CHECK(xa2_submit_samples(&period[0][0], 256) == 1);
+        check_queued();
+    }
+    CHECK(queue_count == 30 && g_xa2_next_buf == 100 % 32);
     xa2_shutdown();
 
-    /* Buffer size and count: defaults 512 x 4, overrides reach the
-     * submitted buffers and the queue limit, out-of-range values clamp. */
-    {
-        struct { const char *samples, *count; UINT32 want_s, want_n; } c[] = {
-            { "RECOMP_AUDIO_BUF_SAMPLES=",     "RECOMP_AUDIO_BUF_COUNT=",   512, 4 },
-            { "RECOMP_AUDIO_BUF_SAMPLES=256",  "RECOMP_AUDIO_BUF_COUNT=6",  256, 6 },
-            { "RECOMP_AUDIO_BUF_SAMPLES=9999", "RECOMP_AUDIO_BUF_COUNT=1", 4096, 2 },
-            { "RECOMP_AUDIO_BUF_SAMPLES=16",   "RECOMP_AUDIO_BUF_COUNT=99", 128, 8 },
-        };
-        static int16_t period[256][2];
-        for (int k = 0; k < 4; k++) {
-            put_env(c[k].samples);
-            put_env(c[k].count);
-            reset();
-            max_queue = c[k].want_n;
-            CHECK(xa2_init() == 1);
-            CHECK(xa2_get_buffer_size() == (int)c[k].want_s);
-            /* Fill every buffer and one more: exactly want_n get queued,
-             * each want_s samples long. */
-            for (UINT32 i = 0; i < (c[k].want_n + 1) * c[k].want_s / 128; i++)
-                xa2_submit_samples(&period[0][0], 128);
-            CHECK(queue_count == c[k].want_n);
-            CHECK(queued_bytes[0] == c[k].want_s * 4);
-            xa2_shutdown();
-        }
-        max_queue = 8;
-    }
+    /* Starvation: a voice that ran dry after audio started is one underrun,
+     * and restarts with 1024 samples of silence ahead of the new audio. A
+     * drain announced with xa2_expect_drain (a pause) is not an underrun. */
+    reset();
+    CHECK(xa2_init() == 1);
+    memset(period, 3, sizeof(period));
+    CHECK(xa2_submit_samples(&period[0][0], 256) == 1);
+    CHECK(queue_count == 1 && xa2_underruns() == 0);  /* the first buffer is no underrun */
+    play_one();
+    CHECK(xa2_queued_samples() == 0);
+    CHECK(xa2_submit_samples(&period[0][0], 256) == 1);
+    CHECK(xa2_underruns() == 1);
+    CHECK(queue_count == 2 && queued_bytes[0] == 1024 * 4 && queued_bytes[1] == 256 * 4);
+    CHECK(all_bytes(snapshots[0], queued_bytes[0], 0) && all_bytes(snapshots[1], queued_bytes[1], 3));
+    CHECK(xa2_queued_samples() == 1024 + 256);
+    CHECK(xa2_submit_samples(&period[0][0], 256) == 1);   /* not dry: no cushion */
+    CHECK(queue_count == 3 && xa2_underruns() == 1);
+    xa2_expect_drain();
+    while (queue_count) play_one();
+    CHECK(xa2_submit_samples(&period[0][0], 256) == 1);
+    CHECK(xa2_underruns() == 1 && queue_count == 2);      /* cushion, no underrun */
+    while (queue_count) play_one();
+    CHECK(xa2_submit_samples(&period[0][0], 256) == 1);
+    CHECK(xa2_underruns() == 2);                          /* the announcement was used */
+    xa2_expect_drain();
+    CHECK(xa2_queued_samples() > 0);                      /* still playing: announcement void */
+    while (queue_count) play_one();
+    CHECK(xa2_submit_samples(&period[0][0], 256) == 1);
+    CHECK(xa2_underruns() == 3);
+    CHECK(xa2_samples_played() == played);
+    xa2_shutdown();
 
-    /* Pacing contract (apu_core.c mcpx_apu_pace_step): submitting one
-     * period only while xa2_queued_samples() < high (count * size) never
-     * finds the voice full, so no staged buffer is ever dropped. The fake
-     * voice completes its oldest buffer every third period. Then a voice
-     * that runs dry after audio started is one underrun per dry spell. */
+    /* Rate nudge: a queue held above XA2_TARGET plays faster, one held below
+     * plays slower, never beyond 0.5%. */
+    reset();
+    CHECK(xa2_init() == 1);
+    for (int i = 0; i < 400; i++) {
+        if (queue_count >= 8) play_one();
+        CHECK(xa2_submit_samples(&samples[0][0], 1024) == 1);
+    }
+    CHECK(ratio_calls > 0 && last_ratio > 1.004f && last_ratio <= 1.005f);
+    while (queue_count) play_one();
+    xa2_queued_samples();
+    CHECK(xa2_submit_samples(&period[0][0], 256) == 1);
+    for (int i = 0; i < 400; i++) {
+        play_one();
+        CHECK(xa2_submit_samples(&period[0][0], 256) == 1);
+    }
+    CHECK(last_ratio < 0.997f && last_ratio >= 0.995f);
+    xa2_shutdown();
+
+    /* Volume: asked before the voice existed, applied when it opens; asked
+     * later, applied at once. */
+    reset();
+    xa2_set_volume(0.25f);
+    CHECK(volume_calls == 0);
+    CHECK(xa2_init() == 1);
+    CHECK(volume_calls == 1 && fabsf(last_volume - 0.25f) < 1e-6f);
+    xa2_set_volume(0.0f);
+    CHECK(volume_calls == 2 && last_volume == 0.0f);
+    xa2_shutdown();
+
+    /* Pacing contract (apu_core.c mcpx_apu_pace_step): one 256-sample period
+     * is submitted only while xa2_queued_samples() < high. A voice that plays
+     * at the device rate (32-sample steps, starting once the queue first
+     * reaches the high mark) is never refused a period, never overwritten,
+     * and never runs dry. */
     {
-        static int16_t period[256][2];
-        int high, refused = 0;
-        put_env("RECOMP_AUDIO_BUF_SAMPLES=");
-        put_env("RECOMP_AUDIO_BUF_COUNT=");
+        int low, high, refused = 0, started = 0, credit = 0, submits = 0;
         reset();
-        max_queue = 4;
         CHECK(xa2_init() == 1);
-        {
-            int low;
-            xa2_pacing_marks(xa2_get_buffer_size(), xa2_get_buffer_count(),
-                             256, &low, &high);
-            CHECK(high == 2048 && low == 1024);
-        }
-        for (int step = 0; step < 300; step++) {
-            /* The voice starts playing once the queue has filled (a
-             * pre-roll); before that, a fake that drains faster than the
-             * first periods arrive runs dry by construction. */
-            if (step >= 8 && step % 3 == 2 && queue_count > 0) { /* one played */
-                for (UINT32 i = 0; i + 1 < queue_count; i++) {
-                    queued[i] = queued[i + 1];
-                    queued_bytes[i] = queued_bytes[i + 1];
-                    memcpy(snapshots[i], snapshots[i + 1], queued_bytes[i]);
+        xa2_pacing_marks(xa2_get_buffer_size(), xa2_get_buffer_count(), 256, &low, &high);
+        for (int step = 0; step < 20000; step++) {
+            if (started) {
+                credit += 32;
+                while (queue_count > 0 && credit >= (int)(queued_bytes[0] / 4)) {
+                    credit -= (int)(queued_bytes[0] / 4);
+                    play_one();
                 }
-                queue_count--;
+                if (queue_count == 0) credit = 0;
             }
-            if (xa2_queued_samples() < high
-                    && !xa2_submit_samples(&period[0][0], 256))
-                refused++;
+            if (xa2_queued_samples() < high) {
+                memset(period, step & 0xff, sizeof(period));
+                if (!xa2_submit_samples(&period[0][0], 256)) refused++;
+                submits++;
+            } else {
+                started = 1;
+            }
+            check_queued();
         }
+        printf("pacing 1024 x 2: marks %d..%d samples, %d periods, %d refused, %u underruns\n",
+               low, high, submits, refused, xa2_underruns());
         CHECK(refused == 0);
         CHECK(xa2_underruns() == 0);
-        check_queued();                     /* no queued buffer overwritten */
-        queue_count = 0;                                     /* ran dry */
-        xa2_queued_samples();
-        xa2_queued_samples();
-        CHECK(xa2_underruns() == 1);
-        {
-            int staged = xa2_queued_samples();    /* the partly filled buffer */
-            xa2_submit_samples(&period[0][0], 256);
-            xa2_submit_samples(&period[0][0], 256);          /* refilled */
-            CHECK(xa2_queued_samples() == staged + 512);
-        }
-        queue_count = 0;
-        xa2_queued_samples();
-        CHECK(xa2_underruns() == 2);
-        /* A pause drains the queue on purpose: not an underrun. Audio
-         * after the pause runs dry as before. */
-        xa2_submit_samples(&period[0][0], 256);
-        xa2_submit_samples(&period[0][0], 256);
-        xa2_queued_samples();
-        xa2_expect_drain();
-        queue_count = 0;
-        xa2_queued_samples();
-        CHECK(xa2_underruns() == 2);
-        xa2_submit_samples(&period[0][0], 256);
-        xa2_submit_samples(&period[0][0], 256);
-        CHECK(xa2_queued_samples() > 0);
-        queue_count = 0;
-        xa2_queued_samples();
-        CHECK(xa2_underruns() == 3);
+        CHECK(submits > 20000 * 32 / 256 - 16);   /* kept the device rate */
         xa2_shutdown();
-        max_queue = 8;
-    }
-
-    /* Buffers that are not multiples of the 256-sample period: the marks
-     * are exact in samples, and pacing a voice that plays at the device
-     * rate (in 32-sample steps, starting once the pacer first waits) never
-     * drops or overwrites a buffer. 320 x 3 keeps the voice fed; 128 x 2
-     * holds one period, so it refills only when empty (underruns, but no
-     * loss). */
-    {
-        struct { const char *s, *n; int b, cnt, low, high, fed; } c[] = {
-            { "RECOMP_AUDIO_BUF_SAMPLES=320", "RECOMP_AUDIO_BUF_COUNT=3", 320, 3, 480, 960, 1 },
-            { "RECOMP_AUDIO_BUF_SAMPLES=128", "RECOMP_AUDIO_BUF_COUNT=2", 128, 2,  64, 128, 0 },
-        };
-        static int16_t period[256][2];
-        for (int k = 0; k < 2; k++) {
-            int low, high, refused = 0, started = 0, credit = 0, submits = 0;
-            put_env(c[k].s);
-            put_env(c[k].n);
-            reset();
-            max_queue = (UINT32)c[k].cnt;
-            CHECK(xa2_init() == 1);
-            xa2_pacing_marks(xa2_get_buffer_size(), xa2_get_buffer_count(),
-                             256, &low, &high);
-            if (low != c[k].low || high != c[k].high) {
-                printf("FAIL: %d x %d marks %d..%d, want %d..%d\n",
-                       c[k].cnt, c[k].b, low, high, c[k].low, c[k].high);
-                failures++;
-            }
-            for (int step = 0; step < 20000; step++) {
-                if (started) {
-                    credit += 32;
-                    while (credit >= c[k].b && queue_count > 0) {
-                        for (UINT32 i = 0; i + 1 < queue_count; i++) {
-                            queued[i] = queued[i + 1];
-                            queued_bytes[i] = queued_bytes[i + 1];
-                            memcpy(snapshots[i], snapshots[i + 1], queued_bytes[i]);
-                        }
-                        queue_count--;
-                        credit -= c[k].b;
-                    }
-                    if (queue_count == 0) credit = 0;
-                }
-                if (xa2_queued_samples() < high) {
-                    if (!xa2_submit_samples(&period[0][0], 256)) refused++;
-                    submits++;
-                } else {
-                    started = 1;
-                }
-            }
-            printf("pacing %d x %d: marks %d..%d samples, %d periods, "
-                   "%d refused, %u underruns\n", c[k].cnt, c[k].b, low, high,
-                   submits, refused, xa2_underruns());
-            CHECK(refused == 0);
-            check_queued();
-            CHECK(submits > 20000 * 32 / 256 - 8);   /* kept the device rate */
-            if (c[k].fed) CHECK(xa2_underruns() == 0);
-            xa2_shutdown();
-        }
-        max_queue = 8;
     }
 
     /* The init line names the sizes (last, since stderr is redirected). */
     {
         char line[512] = "";
         FILE *f;
-        put_env("RECOMP_AUDIO_BUF_SAMPLES=256");
-        put_env("RECOMP_AUDIO_BUF_COUNT=5");
         reset();
-        max_queue = 5;
         fflush(stderr);
         if (freopen("xa2_init_line.txt", "w", stderr)) {
             xa2_init();
@@ -401,8 +413,8 @@ int main(void)
             fclose(stderr);
             f = fopen("xa2_init_line.txt", "r");
             if (f) { if (!fgets(line, sizeof line, f)) line[0] = 0; fclose(f); }
-            if (!strstr(line, "5 x 256-sample buffers")) {
-                printf("FAIL: init line does not name 5 x 256: %s\n", line);
+            if (!strstr(line, "32 x 1024-sample buffers")) {
+                printf("FAIL: init line does not name 32 x 1024: %s\n", line);
                 failures++;
             }
         }

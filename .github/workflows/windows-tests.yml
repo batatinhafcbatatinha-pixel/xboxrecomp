@@ -1,0 +1,17 @@
+name: Windows tests
+# The Windows-only regressions (Native POSIX runs the rest): built with MSVC and the Windows SDK of the runner.
+on:
+  push:
+    branches: [ports]
+  pull_request:
+  workflow_dispatch:
+jobs:
+  msvc:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: XAudio2 backend (src/apu/apu_xaudio2.c over a fake voice; no audio device)
+        run: |
+          cmake -S tests/xaudio2 -B build/xaudio2-test
+          cmake --build build/xaudio2-test --config Debug
+          ctest --test-dir build/xaudio2-test -C Debug --output-on-failure
