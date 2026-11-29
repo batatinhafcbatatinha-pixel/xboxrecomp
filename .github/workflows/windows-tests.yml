@@ -1,5 +1,7 @@
 name: Windows tests
-# The Windows-only regressions (Native POSIX runs the rest): built with MSVC and the Windows SDK of the runner.
+# The Windows side of the C regressions (Native POSIX runs the POSIX hosts): built with MSVC and the Windows SDK of
+# the runner. The root build's ctest covers the helpers and the D3D8 layer (WARP, no GPU); the standalone projects
+# below each build the runtime they need.
 on:
   push:
     branches: [ports]
@@ -10,8 +12,28 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v6
-      - name: XAudio2 backend (src/apu/apu_xaudio2.c over a fake voice; no audio device)
+        with:
+          submodules: recursive
+      - name: Root build and its tests (mmx/xmm helpers, D3D8 smoke tests)
         run: |
-          cmake -S tests/xaudio2 -B build/xaudio2-test
-          cmake --build build/xaudio2-test --config Debug
-          ctest --test-dir build/xaudio2-test -C Debug --output-on-failure
+          cmake -S . -B build/root -DXBOXRECOMP_BUILD_TESTS=ON
+          cmake --build build/root --config Release --parallel
+          ctest --test-dir build/root -C Release --output-on-failure
+      - name: Standalone tests
+        shell: bash
+        run: |
+          set -u
+          failed=()
+          for t in xaudio2 apu_vp apu_irq apu_mixdown kernel_regressions memory_regressions vblank_ack \
+                   nv2a_raster_batch nv2a_tex_filter input_map cmake_d3d8_consumer; do
+            echo "::group::$t"
+            if cmake -S "tests/$t" -B "build/$t" && cmake --build "build/$t" --config Release --parallel \
+               && ctest --test-dir "build/$t" -C Release --output-on-failure --no-tests=ignore; then
+              echo "::endgroup::"
+            else
+              echo "::endgroup::"; echo "::error::$t failed"; failed+=("$t")
+            fi
+          done
+          [ ${#failed[@]} -eq 0 ] || { echo "Failed: ${failed[*]}"; exit 1; }
+      - name: DirectSound mixer (tests/audio_mixer, MinGW gcc of the runner)
+        run: python tests/audio_mixer/run.py

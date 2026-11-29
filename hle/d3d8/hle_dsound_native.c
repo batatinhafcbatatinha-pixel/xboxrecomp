@@ -880,6 +880,8 @@ static int ds_do(int id, const uint32_t *a, uint32_t *ret)
  * voice processor on the same 32-sample frames, comparing the speaker
  * mixbins and the play cursors. Nothing is written to guest memory. */
 extern void (*g_apu_shadow_voices)(float mixbins[NUM_MIXBINS][FRAME]);
+extern void (*g_apu_shadow_compare)(float lib[NUM_MIXBINS][FRAME], float nat[NUM_MIXBINS][FRAME]);
+void hle_ds_shadow_compare(float lib[NUM_MIXBINS][FRAME], float nat[NUM_MIXBINS][FRAME]);
 static uint32_t s_map_lib[MAX_BUFS], s_map_nat[MAX_BUFS];
 static uint64_t s_pos_checks, s_pos_diffs;
 
@@ -904,6 +906,7 @@ void hle_ds_shadow_after(int id, const uint32_t *a, uint32_t ret)
     switch (id) {
     case DS_DirectSoundCreate:
         if (!g_apu_shadow_voices) {
+            g_apu_shadow_compare = hle_ds_shadow_compare;
             g_apu_shadow_voices = mix_voices;
             fprintf(stderr, "[DS-SHADOW] native mixer runs beside the voice processor\n");
         }

@@ -110,5 +110,12 @@ if(XBOXRECOMP_BUILD_TESTS)
     enable_testing()
     add_subdirectory(tests/mmx_helpers)
     add_subdirectory(tests/xmm_helpers)
+    # The D3D8 smoke tests (tests/d3d8_smoke, built with xbox_d3d8 on Windows;
+    # D3D11 WARP, no GPU needed). Each exits non-zero on a failure.
+    foreach(_d3d8_test d3d8_smoke d3d8_gamma d3d8_states_smoke d3d8_a8 d3d8_combiner_reuse)
+        if(TARGET ${_d3d8_test})
+            add_test(NAME ${_d3d8_test} COMMAND ${_d3d8_test})
+        endif()
+    endforeach()
 endif()
 

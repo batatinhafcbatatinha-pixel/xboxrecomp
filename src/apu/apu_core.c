@@ -1256,9 +1256,13 @@ static void throttle(MCPXAPUState *d)
  * se_frame - Process one audio frame (VP -> GP -> EP pipeline)
  * ============================================================ */
 
+/* RECOMP_DS_SHADOW hooks, installed by the native DirectSound HLE
+ * (hle/d3d8/hle_dsound_native.c) when it runs: its mixer, and the comparison
+ * of the two mixes. xbox_apu does not link against the HLE, so a program
+ * without it (the tests, a generic port) needs nothing for them. */
 void (*g_apu_shadow_voices)(float mixbins[NUM_MIXBINS][NUM_SAMPLES_PER_FRAME]);
-extern void hle_ds_shadow_compare(float lib[NUM_MIXBINS][NUM_SAMPLES_PER_FRAME],
-                                  float nat[NUM_MIXBINS][NUM_SAMPLES_PER_FRAME]);
+void (*g_apu_shadow_compare)(float lib[NUM_MIXBINS][NUM_SAMPLES_PER_FRAME],
+                             float nat[NUM_MIXBINS][NUM_SAMPLES_PER_FRAME]);
 
 static void se_frame(MCPXAPUState *d)
 {
@@ -1289,7 +1293,8 @@ static void se_frame(MCPXAPUState *d)
         float shadow[NUM_MIXBINS][NUM_SAMPLES_PER_FRAME];
         memset(shadow, 0, sizeof(shadow));
         g_apu_shadow_voices(shadow);
-        hle_ds_shadow_compare(mixbins, shadow);
+        if (g_apu_shadow_compare)
+            g_apu_shadow_compare(mixbins, shadow);
     }
     mcpx_apu_dsp_frame(d, mixbins);
     mcpx_apu_monitor_frame(d);
@@ -1353,6 +1358,20 @@ int mcpx_apu_frame_kind(MCPXAPUState *d, int64_t now_us)
  * final mix, XAudio2, PCM captures) and its 48 kHz pacing stay the same. */
 void (*g_apu_hle_voices)(float mixbins[NUM_MIXBINS][NUM_SAMPLES_PER_FRAME]);
 extern void mcpx_apu_native_mix(MCPXAPUState *d, float mixbins[NUM_MIXBINS][NUM_SAMPLES_PER_FRAME]);
+
+/* Native DirectSound: install the voice mixer and run the frame thread (the
+ * title never starts the APU through its registers in that mode). */
+void mcpx_apu_hle_start(void (*voices)(float mixbins[NUM_MIXBINS][NUM_SAMPLES_PER_FRAME]))
+{
+    g_apu_hle_voices = voices;
+    if (g_state) {
+        qemu_mutex_lock(&g_state->lock);
+        g_state->pause_requested = false;
+        qemu_cond_signal(&g_state->cond);
+        qemu_mutex_unlock(&g_state->lock);
+    }
+    fprintf(stderr, "[APU] native DirectSound mixer started\n");
+}
 
 ApuIrqStats apu_irq_stats;
 
@@ -2035,18 +2054,4 @@ static void mixer_render(int16_t frame_buf[][2], int num_samples)
         }
     }
     LeaveCriticalSection(&g_mixer_cs);
-}
-
-/* Native DirectSound: install the voice mixer and run the frame thread (the
- * title never starts the APU through its registers in that mode). */
-void mcpx_apu_hle_start(void (*voices)(float mixbins[NUM_MIXBINS][NUM_SAMPLES_PER_FRAME]))
-{
-    g_apu_hle_voices = voices;
-    if (g_state) {
-        qemu_mutex_lock(&g_state->lock);
-        g_state->pause_requested = false;
-        qemu_cond_signal(&g_state->cond);
-        qemu_mutex_unlock(&g_state->lock);
-    }
-    fprintf(stderr, "[APU] native DirectSound mixer started\n");
 }

@@ -3,7 +3,14 @@ project(cmake_d3d8_consumer C)
 
 set(XBOXRECOMP_SOURCE_DIR "${CMAKE_CURRENT_LIST_DIR}/../.." CACHE PATH
     "Path to the xboxrecomp source tree")
-set(XBOXRECOMP_D3D8_TEST_MODE "DISABLED" CACHE STRING
+# DISABLED is POSIX-only: on Windows the root refuses XBOXRECOMP_BUILD_D3D8=OFF without a
+# replacement target, so the fixture checks the replacement (EXTERNAL) there.
+if(WIN32)
+    set(_xbr_d3d8_default_mode "EXTERNAL")
+else()
+    set(_xbr_d3d8_default_mode "DISABLED")
+endif()
+set(XBOXRECOMP_D3D8_TEST_MODE "${_xbr_d3d8_default_mode}" CACHE STRING
     "D3D8 consumer mode: DISABLED or EXTERNAL")
 set_property(CACHE XBOXRECOMP_D3D8_TEST_MODE PROPERTY STRINGS DISABLED EXTERNAL)
 

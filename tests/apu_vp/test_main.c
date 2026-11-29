@@ -53,6 +53,8 @@ uint8_t *mcpx_apu_phys(uint64_t addr)
 
 const char *mcpx_apu_phys_class(uint64_t addr) { (void)addr; return "fake"; }
 int apu_env_on(const char *name) { (void)name; return 0; }
+/* RECOMP_GPO diagnostic hook (apu_dsp_real.c): which page a voice reads. */
+void mcpx_gpo_vp_read(unsigned v, uint64_t addr) { (void)v; (void)addr; }
 ApuIrqStats apu_irq_stats;
 
 #define CHECK(cond, ...) do { if (!(cond)) { \

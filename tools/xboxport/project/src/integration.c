@@ -28,10 +28,6 @@ void recomp_icall_not_code_log(uint32_t va)
     }
 }
 
-/* The APU calls this diagnostic of the native DirectSound HLE (hle/d3d8) only when that HLE installs
- * g_apu_shadow_voices; a generic port has no HLE, so it is never reached. */
-void hle_ds_shadow_compare(float lib[32][32], float nat[32][32]) { (void)lib; (void)nat; }
-
 void recomp_unimpl(const char *text, uint32_t va)
 {
     static unsigned shown;

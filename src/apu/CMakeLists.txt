@@ -49,7 +49,8 @@ if(WIN32)
     # target, so the archive was built and never pulled in, and the first
     # target to actually call into the APU failed at link with an undefined
     # XAudio2Create rather than at build time here.
-    target_link_libraries(xbox_apu PRIVATE platform kernel32 winmm xaudio2_8 ole32)
+    # dbghelp: apu_gp_watch.c names the guest code behind a RECOMP_GP_WATCH hit.
+    target_link_libraries(xbox_apu PRIVATE platform kernel32 winmm xaudio2_8 ole32 dbghelp)
     # The sound output chosen in the launcher (port_input's audio devices):
     # port_input.c is already built into xbox_input on Windows.
     target_link_libraries(xbox_apu PRIVATE xbox_input)
