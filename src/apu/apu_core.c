@@ -502,6 +502,9 @@ static struct {
 #if defined(_WIN32)
 #include <mmsystem.h>
 #pragma comment(lib, "winmm.lib")
+#if defined(XBOX_PORT_AUDIO)
+#include "port_input.h"   /* the sound output chosen in the launcher */
+#endif
 #endif
 /* On Linux, waveOut* are inert stubs from win32_compat.h: the APU's
  * waveOut fallback path stays inactive and never produces audio. */
@@ -570,8 +573,18 @@ void mcpx_apu_monitor_init(MCPXAPUState *d, Error **errp)
     wfx.nBlockAlign     = wfx.nChannels * wfx.wBitsPerSample / 8;
     wfx.nAvgBytesPerSec = wfx.nSamplesPerSec * wfx.nBlockAlign;
 
-    MMRESULT mr = waveOutOpen(&g_waveout.hwo, WAVE_MAPPER, &wfx,
+    UINT wdev = WAVE_MAPPER;
+#if defined(_WIN32) && defined(XBOX_PORT_AUDIO)
+    wdev = port_input_waveout_device(NULL);
+#endif
+    MMRESULT mr = waveOutOpen(&g_waveout.hwo, wdev, &wfx,
                                0, 0, CALLBACK_NULL);
+    if (mr != MMSYSERR_NOERROR && wdev != WAVE_MAPPER) {
+        /* The chosen device failed to open: the default rather than no sound. */
+        fprintf(stderr, "[APU] waveOutOpen on the chosen output failed (error %u), using the default\n", mr);
+        wdev = WAVE_MAPPER;
+        mr = waveOutOpen(&g_waveout.hwo, wdev, &wfx, 0, 0, CALLBACK_NULL);
+    }
     if (mr != MMSYSERR_NOERROR) {
         fprintf(stderr, "[APU] waveOutOpen failed (error %u)\n", mr);
         g_waveout.initialized = false;
@@ -590,8 +603,8 @@ void mcpx_apu_monitor_init(MCPXAPUState *d, Error **errp)
     g_waveout.initialized = true;
     g_waveout.frames_written = 0;
 
-    fprintf(stderr, "[APU] waveOut audio output initialized (48kHz stereo 16-bit, %d buffers)\n",
-            WAVEOUT_NUM_BUFS);
+    fprintf(stderr, "[APU] waveOut audio output initialized (48kHz stereo 16-bit, %d buffers, device %s)\n",
+            WAVEOUT_NUM_BUFS, wdev == WAVE_MAPPER ? "default" : "chosen in the launcher");
 }
 
 void mcpx_apu_monitor_finalize(MCPXAPUState *d)

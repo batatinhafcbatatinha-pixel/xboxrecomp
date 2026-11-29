@@ -50,9 +50,17 @@ if(WIN32)
     # target to actually call into the APU failed at link with an undefined
     # XAudio2Create rather than at build time here.
     target_link_libraries(xbox_apu PRIVATE platform kernel32 winmm xaudio2_8 ole32)
+    # The sound output chosen in the launcher (port_input's audio devices):
+    # port_input.c is already built into xbox_input on Windows.
+    target_link_libraries(xbox_apu PRIVATE xbox_input)
 else()
     # POSIX (macOS, Linux): platform layer (Win32 primitives on POSIX),
     # SDL2 for the audio device (apu_sdl2.c) and libm
     find_package(SDL2 REQUIRED)
     target_link_libraries(xbox_apu PRIVATE platform SDL2::SDL2 m)
+    # The sound output chosen in the launcher: xbox_input has no port_input
+    # here (its pads come from SDL2), so the APU builds it.
+    target_sources(xbox_apu PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../third_party/port_input/port_input.c)
 endif()
+target_include_directories(xbox_apu PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../third_party/port_input)
+target_compile_definitions(xbox_apu PRIVATE XBOX_PORT_AUDIO)

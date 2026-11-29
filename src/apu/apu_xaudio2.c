@@ -18,6 +18,9 @@
 #define COBJMACROS
 #include <windows.h>
 #include <xaudio2.h>
+#if defined(XBOX_PORT_AUDIO)
+#include "port_input.h"   /* the sound output chosen in the launcher */
+#endif
 
 #pragma comment(lib, "xaudio2.lib")
 #pragma comment(lib, "ole32.lib")
@@ -52,6 +55,7 @@ int xa2_init(void)
     HRESULT hr;
     int com_initialized;
     WAVEFORMATEX wfx = { 0 };
+    const wchar_t *dev = NULL;   /* endpoint id; NULL: the system default */
 
     if (g_xa2_initialized) return 1;
 
@@ -68,8 +72,22 @@ int xa2_init(void)
         goto fail;
     }
 
+#if defined(XBOX_PORT_AUDIO)
+    dev = port_input_audio_endpoint(NULL, 0);
+#endif
     hr = IXAudio2_CreateMasteringVoice(g_xa2, &g_xa2_master,
-        XA2_CHANNELS, XA2_SAMPLE_RATE, 0, NULL, NULL, 0);
+        XA2_CHANNELS, XA2_SAMPLE_RATE, 0, dev, NULL, 0);
+    if (FAILED(hr) && dev) {
+        /* The chosen device failed to open: the default rather than no sound. */
+        fprintf(stderr, "[XA2] chosen output failed: 0x%08lX, using the default\n", hr);
+        dev = NULL;
+        hr = IXAudio2_CreateMasteringVoice(g_xa2, &g_xa2_master,
+            XA2_CHANNELS, XA2_SAMPLE_RATE, 0, NULL, NULL, 0);
+    }
+#if defined(XBOX_PORT_AUDIO)
+    if (SUCCEEDED(hr))
+        fprintf(stderr, "[XA2] output: %s\n", dev ? port_input_audio_output(NULL) : "system default");
+#endif
     if (FAILED(hr)) {
         fprintf(stderr, "[XA2] CreateMasteringVoice failed: 0x%08lX\n", hr);
         goto fail;

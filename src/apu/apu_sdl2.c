@@ -25,6 +25,9 @@
 
 #include <SDL.h>
 #include <time.h>
+#if defined(XBOX_PORT_AUDIO)
+#include "port_input.h"   /* the sound output chosen in the launcher */
+#endif
 
 #define SDLA_SAMPLE_RATE   48000
 #define SDLA_CHANNELS      2
@@ -107,7 +110,26 @@ int xa2_init(void)
 
     /* No format changes allowed: the mixer's 48 kHz s16 stereo is what the
      * queue takes, and SDL converts for the device if it has to. */
-    g_dev = SDL_OpenAudioDevice(NULL, 0, &want, &have, 0);
+    {
+        const char *name = NULL;   /* NULL: the system default */
+#if defined(XBOX_PORT_AUDIO)
+        const char *chosen = port_input_audio_output(NULL);
+        int i, n = *chosen ? SDL_GetNumAudioDevices(0) : 0;
+        for (i = 0; i < n && !name; i++)
+            if (port_input_audio_is(chosen, SDL_GetAudioDeviceName(i, 0)))
+                name = SDL_GetAudioDeviceName(i, 0);
+#endif
+        g_dev = SDL_OpenAudioDevice(name, 0, &want, &have, 0);
+        if (g_dev == 0 && name) {
+            /* The chosen device failed to open: the default rather than no sound. */
+            fprintf(stderr, "[SDL2] chosen output \"%s\" failed: %s, using the default\n",
+                    name, SDL_GetError());
+            name = NULL;
+            g_dev = SDL_OpenAudioDevice(NULL, 0, &want, &have, 0);
+        }
+        if (g_dev != 0)
+            fprintf(stderr, "[SDL2] output: %s\n", name ? name : "system default");
+    }
     if (g_dev == 0) {
         fprintf(stderr, "[SDL2] SDL_OpenAudioDevice failed: %s\n", SDL_GetError());
         if (g_audio_opened) { SDL_QuitSubSystem(SDL_INIT_AUDIO); g_audio_opened = 0; }
