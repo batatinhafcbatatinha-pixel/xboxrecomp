@@ -49,6 +49,22 @@ static float                   g_xa2_avg = XA2_TARGET, g_xa2_ratio = 1.0f;
 static unsigned                g_xa2_underruns, g_xa2_drops, g_xa2_submits;
 static float                   g_xa2_volume = -1.0f;   /* asked before the voice existed */
 static int                     g_xa2_drain_expected;
+/* The audio interface chosen in the launcher (port_input's ASIO host): the same contract as the XAudio2 voice --
+ * queue depth, samples played, underruns -- over the interface's own clock, with no voice at all. */
+static int                     g_xa2_asio;
+
+#if defined(XBOX_PORT_AUDIO)
+static int xa2_asio_write(const int16_t *samples, int n)
+{
+    float buf[XA2_BUF_SAMPLES * XA2_CHANNELS];
+    float k = (g_xa2_volume >= 0.0f ? g_xa2_volume : 1.0f) / 32768.0f;
+    int i;
+    if (n > XA2_BUF_SAMPLES) n = XA2_BUF_SAMPLES;
+    for (i = 0; i < n * XA2_CHANNELS; i++)
+        buf[i] = samples ? samples[i] * k : 0.0f;
+    return port_input_asio_write(buf, n, XA2_SAMPLE_RATE) > 0;
+}
+#endif
 
 int xa2_init(void)
 {
@@ -58,6 +74,17 @@ int xa2_init(void)
     const wchar_t *dev = NULL;   /* endpoint id; NULL: the system default */
 
     if (g_xa2_initialized) return 1;
+
+#if defined(XBOX_PORT_AUDIO)
+    /* An audio interface chosen in the launcher (Controllers > Audio interface) plays the game's sound itself. */
+    if (port_input_asio_start(NULL) && port_input_asio_has(PORT_ASIO_OUTPUT)) {
+        g_xa2_asio = 1;
+        g_xa2_initialized = 1;
+        g_xa2_frames_written = 0;
+        fprintf(stderr, "[XA2] output: the audio interface (ASIO, %d Hz)\n", port_input_asio_rate());
+        return 1;
+    }
+#endif
 
     hr = CoInitializeEx(NULL, COINIT_MULTITHREADED);
     if (FAILED(hr) && hr != RPC_E_CHANGED_MODE) {
@@ -132,6 +159,12 @@ fail:
 
 void xa2_shutdown(void)
 {
+#if defined(XBOX_PORT_AUDIO)
+    if (g_xa2_asio) {
+        port_input_asio_stop();
+        g_xa2_asio = 0;
+    }
+#endif
     if (g_xa2_source) {
         IXAudio2SourceVoice_Stop(g_xa2_source, 0, XAUDIO2_COMMIT_NOW);
         IXAudio2SourceVoice_FlushSourceBuffers(g_xa2_source);
@@ -183,6 +216,24 @@ int xa2_submit_samples(const int16_t *samples, int num_samples)
     int copy_samples, queued = 0;
     float ratio;
 
+#if defined(XBOX_PORT_AUDIO)
+    if (g_xa2_initialized && g_xa2_asio) {
+        queued = port_input_asio_queued(XA2_SAMPLE_RATE);
+        if (queued > XA2_MAX) {
+            g_xa2_drops++;
+            return 0;
+        }
+        if (queued == 0 && g_xa2_frames_written) {
+            if (!g_xa2_drain_expected)
+                g_xa2_underruns++;
+            g_xa2_drain_expected = 0;
+            xa2_asio_write(NULL, XA2_TARGET / 2);   /* the same cushion as below */
+        }
+        if (!xa2_asio_write(samples, num_samples)) return 0;
+        g_xa2_frames_written++;
+        return 1;
+    }
+#endif
     if (!g_xa2_initialized || !g_xa2_source) return 0;
 
     IXAudio2SourceVoice_GetState(g_xa2_source, &state, XAUDIO2_VOICE_NOSAMPLESPLAYED);
@@ -259,6 +310,14 @@ int xa2_queued_samples(void)
     XAUDIO2_VOICE_STATE state;
     int queued = 0;
 
+#if defined(XBOX_PORT_AUDIO)
+    if (g_xa2_initialized && g_xa2_asio) {
+        queued = port_input_asio_queued(XA2_SAMPLE_RATE);
+        if (queued)
+            g_xa2_drain_expected = 0;
+        return queued;
+    }
+#endif
     if (!g_xa2_initialized || !g_xa2_source) return 0;
     IXAudio2SourceVoice_GetState(g_xa2_source, &state, XAUDIO2_VOICE_NOSAMPLESPLAYED);
     for (UINT32 i = 1; i <= state.BuffersQueued; i++)
@@ -285,6 +344,10 @@ uint64_t xa2_samples_played(void)
 {
     XAUDIO2_VOICE_STATE state;
 
+#if defined(XBOX_PORT_AUDIO)
+    if (g_xa2_initialized && g_xa2_asio)
+        return port_input_asio_played(XA2_SAMPLE_RATE);
+#endif
     if (!g_xa2_initialized || !g_xa2_source) return 0;
     IXAudio2SourceVoice_GetState(g_xa2_source, &state, 0);
     return (uint64_t)state.SamplesPlayed;
