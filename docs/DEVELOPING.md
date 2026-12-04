@@ -15,6 +15,9 @@
 - recompiler: `--guest-cpu-yield` (the ports' lock hands the CPU over at loop back edges), EBP bridging across calls;
   unresolved direct calls are recorded for the next build (`missing_code.txt`, `tools/xboxport`)
 - `tools/xboxport`: the generic path for any disc with no profile
+- `tools/xboxport/settings_check.py games/<game> --game-files <dir>`: checks that the launcher's PC settings reach
+  a built port with the Direct3D 8 HLE renderer: writes each key in the game's `[opcoes]` ini, runs the executable
+  for a few seconds with its `tools/play.py` profile and checks what it prints (`[OPTIONS]`, `MSAA:`, `swap N: F fps`)
 
 ## Building
 
