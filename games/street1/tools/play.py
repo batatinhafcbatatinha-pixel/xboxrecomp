@@ -20,7 +20,7 @@ def main():
     env = {k: v for k, v in os.environ.items() if not k.startswith('RECOMP_')}
     # 100% native: no model of any console device (NV2A, APU/DSP, AC97, USB, flash).
     for name in ('NO_HW', 'HLE_PRIMARY', 'HLE_NOGPU', 'DS_NATIVE', 'INPUT_NATIVE', 'VBLANK',
-                 'TITLE_KEVENTS', 'GUEST_LOCK', 'GUEST_SMP', 'KEYBOARD'):
+                 'TITLE_KEVENTS', 'PORT_GUEST_LOCK', 'GUEST_SMP', 'KEYBOARD'):
         env['RECOMP_' + name] = '1'
     env.setdefault('DXVK_LOG_LEVEL', 'none')
     logs = local / 'logs'

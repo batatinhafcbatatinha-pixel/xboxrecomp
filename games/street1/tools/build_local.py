@@ -115,6 +115,7 @@ def main():
     parser.add_argument('--vkd3d-dir', type=Path)
     parser.add_argument('--dxmt-dir', type=Path, help='macOS: DXMT prefix from tools/macos/build-deps.sh')
     parser.add_argument('--jobs', type=int, default=env_jobs() or 4, help='Parallel compiler jobs (about 2 GB of memory each)')
+    parser.add_argument('--llvm-dir', help='LLVM installation to compile with (its bin/ goes first in PATH)')
     args = parser.parse_args()
     assets = args.game_files.resolve()
     xbe = assets / 'default.xbe'
@@ -135,6 +136,8 @@ def main():
     if args.generate_only:
         print('Private game code generated in', local)
         return
+    if args.llvm_dir:
+        env['PATH'] = str(Path(args.llvm_dir) / 'bin') + os.pathsep + env.get('PATH', '')
     cmake = shutil.which('cmake', path=env.get('PATH'))
     compiler = shutil.which('clang-cl' if os.name == 'nt' else 'clang', path=env.get('PATH'))
     if not cmake or not compiler:
