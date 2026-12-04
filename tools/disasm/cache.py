@@ -59,9 +59,7 @@ class AnalysisCache:
         return sha256.hexdigest()
 
     @staticmethod
-    def _opts_key(text_only, extra_sections=None, seed_functions=None,
-                  skip_library_immediates=False, observed_seeds=None,
-                  not_functions=None):
+    def _opts_key(text_only, extra_sections=None, seed_functions=None):
         """Fingerprint every input that changes the result.
 
         Not just the files: --seed-functions and --extra-sections change what
@@ -74,15 +72,6 @@ class AnalysisCache:
         h.update(repr(bool(text_only)).encode())
         h.update(repr(sorted(extra_sections or [])).encode())
         h.update(repr(sorted(seed_functions or [])).encode())
-        if skip_library_immediates:     # adds nothing to the key when off
-            h.update(b"skip_library_immediates")
-        # An observed seed passes the mid-instruction guard, so marking one
-        # changes the result. Adds nothing when there are none.
-        if observed_seeds:
-            h.update(b"observed" + repr(sorted(observed_seeds)).encode())
-        # So does an address marked never to be a function start.
-        if not_functions:
-            h.update(b"not_function" + repr(sorted(not_functions)).encode())
         # The disassembler's own source is an input. Without this a change to a
         # detection pass hands back the previous run's functions.json and reads
         # as "the change did nothing" -- the same silent wrong answer the option
@@ -94,8 +83,7 @@ class AnalysisCache:
 
     def is_valid(self, xbe_path: str, analysis_json_path: str,
                  text_only: bool = False, extra_sections=None,
-                 seed_functions=None, skip_library_immediates=False,
-                 observed_seeds=None, not_functions=None) -> bool:
+                 seed_functions=None) -> bool:
         """
         Check if cached results are still valid.
 
@@ -118,10 +106,7 @@ class AnalysisCache:
 
         # Check every option that affects the output, not just text_only
         if cache.get("opts_key") != self._opts_key(text_only, extra_sections,
-                                                   seed_functions,
-                                                   skip_library_immediates,
-                                                   observed_seeds,
-                                                   not_functions):
+                                                   seed_functions):
             return False
 
         # Verify output files exist
@@ -137,9 +122,7 @@ class AnalysisCache:
 
     def save(self, xbe_path: str, analysis_json_path: str,
              text_only: bool, elapsed_seconds: float,
-             extra_sections=None, seed_functions=None,
-             skip_library_immediates=False, observed_seeds=None,
-             not_functions=None) -> None:
+             extra_sections=None, seed_functions=None) -> None:
         """
         Save cache metadata after a successful analysis run.
         """
@@ -151,9 +134,7 @@ class AnalysisCache:
             "json_hash": self._hash_file(analysis_json_path),
             "text_only": text_only,
             "opts_key": self._opts_key(text_only, extra_sections,
-                                       seed_functions,
-                                       skip_library_immediates,
-                                       observed_seeds, not_functions),
+                                       seed_functions),
             "timestamp": time.time(),
             "elapsed_seconds": elapsed_seconds,
         }
