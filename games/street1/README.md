@@ -167,14 +167,14 @@ The source tree still contains the older Xbox hardware models (NV2A, APU/DSP, OH
 
 - `street1/` — this game's part: function seeds and the function set of the tested build (addresses only), region tables for the European disc, the native hooks and HLE tables, and the CMake project in `street1/project/`.
 - `launcher/` — the small Windows launcher (`launcher.c`).
-- `xboxrecomp/` — the modified [xboxrecomp](https://github.com/batatinhafcbatatinha-pixel/xboxrecomp) toolkit (submodule, branch `ports`): x86 translator, Xbox kernel layer and the native Direct3D 8, DirectSound and XInput implementations.
+- `xboxrecomp/` — the modified [xboxrecomp](https://github.com/batatinhafcbatatinha-pixel/xboxrecomp) toolkit (submodule, branch `main`): x86 translator, Xbox kernel layer and the native Direct3D 8, DirectSound and XInput implementations.
 - `tools/` — `build_local.py` (translates your executable and compiles), `play.py`, `fetch_pad_support.py`, `setup.ps1` / `setup_tools.py` (behind `Setup.cmd`), `audit_publication.py` (the check that keeps game data out of this repository) and the shared game-file installer in `tools/port-installer`.
 - `installer.json` and `setup.json` (what `Install-Files.cmd` and `Setup.cmd` accept and do), `requirements.txt` (Capstone for the disassembler), `licenses/` and [NOTICE.md](NOTICE.md).
 
 ## Credits and licenses
 
 - Port integration and native backend work: [batatinhafcbatatinha-pixel](https://github.com/batatinhafcbatatinha-pixel).
-- [xboxrecomp](https://github.com/sp00nznet/xboxrecomp): **Ned Heller / sp00nz**, and the contributors listed in the preserved [CONTRIBUTORS.md](xboxrecomp/CONTRIBUTORS.md). The modified copy used here is the fork [batatinhafcbatatinha-pixel/xboxrecomp](https://github.com/batatinhafcbatatinha-pixel/xboxrecomp) (branch `ports`, based on revision `193e2995ffaec871bb3be43a43bd66aa5fccfeb1`), with its original MIT license and notices.
+- [xboxrecomp](https://github.com/sp00nznet/xboxrecomp): **Ned Heller / sp00nz**, and the contributors listed in the preserved [CONTRIBUTORS.md](xboxrecomp/CONTRIBUTORS.md). The modified copy used here is the fork [batatinhafcbatatinha-pixel/xboxrecomp](https://github.com/batatinhafcbatatinha-pixel/xboxrecomp) (branch `main`, based on revision `193e2995ffaec871bb3be43a43bd66aa5fccfeb1`), with its original MIT license and notices.
 - [xemu](https://github.com/xemu-project/xemu): **espes, Jannik Vogel, Matt Borgerson** and contributors for the runtime components identified in [xboxrecomp/NOTICE](xboxrecomp/NOTICE). LGPL and GPL sources retain their original notices and license texts. DSP interpreter lineage also credits the **ARAnyM team** and **Thomas Huth / Hatari**; see [DSP provenance](xboxrecomp/src/apu/dsp/UPSTREAM.md).
 - [DXVK / DXVK native](https://github.com/doitsujin/dxvk): Philip Rebohle and contributors, zlib license. Optional external dependency; license reproduced in `licenses/`.
 - [vkd3d-shader](https://gitlab.winehq.org/wine/vkd3d): the Wine project and contributors, LGPL; optional Linux dependency.

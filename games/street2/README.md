@@ -140,7 +140,7 @@ The trade-off: it covers only this game and revision, and it is experimental. An
 ## What is in this repository
 
 - `street2/` — this game's part: function seeds, native hooks and HLE tables, post-passes, and the CMake project in `street2/project/`.
-- `xboxrecomp/` — the modified [xboxrecomp](https://github.com/batatinhafcbatatinha-pixel/xboxrecomp) toolkit (submodule, branch `ports`): x86 translator, Xbox kernel layer and the native Direct3D 8, DirectSound and XInput implementations.
+- `xboxrecomp/` — the modified [xboxrecomp](https://github.com/batatinhafcbatatinha-pixel/xboxrecomp) toolkit (submodule, branch `main`): x86 translator, Xbox kernel layer and the native Direct3D 8, DirectSound and XInput implementations.
 - `tools/` — `build_local.py` (translates your executable and compiles), `play.py`, `fetch_pad_support.py`, `setup.ps1` / `setup_tools.py` (behind `Setup.cmd`), `audit_publication.py` (the check that keeps game data out of this repository) and the shared game-file installer in `tools/port-installer`.
 - `installer.json` and `setup.json` (what `Install-Files.cmd` and `Setup.cmd` accept and do), `requirements.txt` (Capstone for the disassembler), `licenses/` and [NOTICE.md](NOTICE.md).
 - `kit.json` — the pinned downloads.
@@ -148,7 +148,7 @@ The trade-off: it covers only this game and revision, and it is experimental. An
 ## Credits and licenses
 
 - Port integration and native backend work: [batatinhafcbatatinha-pixel](https://github.com/batatinhafcbatatinha-pixel).
-- [xboxrecomp](https://github.com/sp00nznet/xboxrecomp): **Ned Heller / sp00nz** and contributors (MIT). The modified copy used here is the fork [batatinhafcbatatinha-pixel/xboxrecomp](https://github.com/batatinhafcbatatinha-pixel/xboxrecomp) (branch `ports`), with all its notices and licenses, which is this repository; see `street2/project/LICENSE.xboxrecomp`. `tools/translate-ebp-boundaries.py` comes from the [FIFA Street port](../street1/).
+- [xboxrecomp](https://github.com/sp00nznet/xboxrecomp): **Ned Heller / sp00nz** and contributors (MIT). The modified copy used here is the fork [batatinhafcbatatinha-pixel/xboxrecomp](https://github.com/batatinhafcbatatinha-pixel/xboxrecomp) (branch `main`), with all its notices and licenses, which is this repository; see `street2/project/LICENSE.xboxrecomp`. `tools/translate-ebp-boundaries.py` comes from the [FIFA Street port](../street1/).
 - [xemu](https://github.com/xemu-project/xemu) contributors for LGPL/GPL runtime components credited in that snapshot's notices (present in the runtime, not started by this port's profile).
 - [DXVK](https://github.com/doitsujin/dxvk) (zlib), [vkd3d-shader](https://gitlab.winehq.org/wine/vkd3d) (LGPL) and DejaVu fonts: optional external dependencies; licenses in `licenses/`.
 - [Capstone](https://www.capstone-engine.org/): disassembler used by the translator (installed through `requirements.txt`).

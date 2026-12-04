@@ -152,13 +152,13 @@ The trade-off: it covers only this game and revision, and it is early work. An e
 - `project/` — CMake project, integration code, the native D3D/DirectSound/input replacements (`src/native_d3d/`) and the native renderer with PC Settings (`src/native_gpu/`); translated game code (`src/recomp/gen`) is not included.
 - [NOTES.md](NOTES.md) — development log (in Portuguese).
 - `xboxrecomp/` — the toolkit, as a submodule: [batatinhafcbatatinha-pixel/xboxrecomp](https://github.com/batatinhafcbatatinha-pixel/xboxrecomp),
-  branch `ports`. Clone with `git clone --recursive` (or run `git submodule update --init` afterwards). Without the
+  branch `main`. Clone with `git clone --recursive` (or run `git submodule update --init` afterwards). Without the
   submodule, the scripts and CMake fall back to an `xboxrecomp` checkout next to this folder.
 
 ## Credits and licenses
 
 - Port integration and native layers: [batatinhafcbatatinha-pixel](https://github.com/batatinhafcbatatinha-pixel).
-- [xboxrecomp](https://github.com/sp00nznet/xboxrecomp): Ned Heller / sp00nz and contributors (MIT); the modified copy these ports use is the fork [batatinhafcbatatinha-pixel/xboxrecomp](https://github.com/batatinhafcbatatinha-pixel/xboxrecomp) (branch `ports`, on top of v0.13.1). The fork also carries xemu's DSP sources (GPL-2.0/LGPL-2.1).
+- [xboxrecomp](https://github.com/sp00nznet/xboxrecomp): Ned Heller / sp00nz and contributors (MIT); the modified copy these ports use is the fork [batatinhafcbatatinha-pixel/xboxrecomp](https://github.com/batatinhafcbatatinha-pixel/xboxrecomp) (branch `main`, on top of v0.13.1). The fork also carries xemu's DSP sources (GPL-2.0/LGPL-2.1).
 - [XbSymbolDatabase](https://github.com/Cxbx-Reloaded/XbSymbolDatabase), used locally to locate XDK library functions.
 - [DXVK](https://github.com/doitsujin/dxvk) (zlib license) for the optional Vulkan path; its DLLs are not committed.
 - Black, its code, trademarks and assets belong to Electronic Arts / Criterion Games and the respective rights holders. This project is not affiliated with or endorsed by EA, Criterion or Microsoft.

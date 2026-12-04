@@ -6,7 +6,7 @@ name: Release
 # https://github.com/<repo>/releases/latest/download/<name>-<platform>.zip always points at it.
 on:
   push:
-    branches: [ports]
+    branches: [main]
   workflow_dispatch:
     inputs:
       force:
