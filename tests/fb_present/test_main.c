@@ -179,6 +179,20 @@ static DWORD WINAPI stress_publish(LPVOID unused)
     return 0;
 }
 
+static int test_sample_rows(void)
+{
+    uint32_t *frame = (uint32_t *)(guest + FRAME_VA);
+    for (unsigned y = 0; y < 960; ++y)
+        for (unsigned x = 0; x < 1280; ++x)
+            frame[y * 1280 + x] = (y / 2) & 255;
+    xbox_FramebufferWindowPresentSurface(FRAME_VA, 1280 * 4, 4, 2, 2);
+    if (!fb_copy_presented_frame(output)) return 0;
+    for (unsigned y = 0; y < 480; ++y)
+        for (unsigned x = 0; x < 640; ++x)
+            if (output[y * 640 + x] != (y & 255)) return 0;
+    return 1;
+}
+
 static int test_concurrent_frames(void)
 {
     HANDLE thread;
@@ -228,6 +242,9 @@ int main(void)
         fprintf(stderr, "Presentation reader did not respect the snapshot lock\n");
     if (ok && !(ok = test_concurrent_frames()))
         fprintf(stderr, "Concurrent presentation produced a torn frame\n");
+
+    if (ok && !(ok = test_sample_rows()))
+        fprintf(stderr, "Presentation sample rows overlapped\n");
 
     InterlockedExchange(&s_fb_running, 0);
     CloseHandle(started);

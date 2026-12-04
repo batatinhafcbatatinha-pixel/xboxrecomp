@@ -84,15 +84,19 @@ static void title_sets_get(uint32_t get)
     nv2a_pb_resync(get);
 }
 
+extern int nv2a_pb_dma_walk(void);
+
 int main(void)
 {
 #ifdef _WIN32
     _putenv_s("RECOMP_PB_EXEC", "1");
-    _putenv_s("RECOMP_PB_WALK", "dma");
+    _putenv_s("RECOMP_PB_WALK", "");
 #else
     setenv("RECOMP_PB_EXEC", "1", 1);
-    setenv("RECOMP_PB_WALK", "dma", 1);
+    unsetenv("RECOMP_PB_WALK");
 #endif
+
+    CHECK(nv2a_pb_dma_walk() == 1);
 
     /* 0x100: two methods, then CALL 0x200 (one method, RETURN), one more
      * method, JUMP 0x400 (one method). PUT is the end of that. */

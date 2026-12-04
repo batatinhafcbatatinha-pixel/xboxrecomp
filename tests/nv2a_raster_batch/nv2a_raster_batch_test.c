@@ -336,6 +336,22 @@ int main(void)
         return 1;
     }
 
+    /* A 16x16 logical target has 32x32 physical samples at 2x2 AA.
+     * A second expansion would clear outside the target and alias rows. */
+    memset(s_mem + COLOR_AT, 0x55, 33 * 32 * 4);
+    m(0x0200, 16u << 16);
+    m(0x0204, 16u << 16);
+    m(0x0208, 0x2008);
+    m(0x020C, 32 * 4);
+    m(0x1D90, 0xFF123456);
+    m(0x1D94, 0xF0);
+    for (unsigned i = 0; i < 33 * 32; ++i) {
+        uint32_t expected = i < 32 * 32 ? 0xFF123456 : 0x55555555;
+        if (((uint32_t *)(s_mem + COLOR_AT))[i] != expected) {
+            fprintf(stderr, "AA clear escaped its physical rectangle at %u\n", i);
+            return 1;
+        }
+    }
     s_finished = 1;
     printf("PASS\n");
     return 0;

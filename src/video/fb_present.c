@@ -160,6 +160,8 @@ void xbox_FramebufferWindowPresentSurface(uint32_t fb_va, uint32_t pitch,
     LONG next;
     uint32_t x, y;
 
+    if (!sx || !sy || (bpp != 2 && bpp != 4 && bpp != 8))
+        return;
     if (!s_fb_running || !fb_va || !pitch)
         return;
     if (getenv("RECOMP_FB_VA"))
@@ -177,7 +179,7 @@ void xbox_FramebufferWindowPresentSurface(uint32_t fb_va, uint32_t pitch,
     }
     src = (const uint8_t *)((uintptr_t)fb_va + xbox_GetMemoryOffset());
     for (y = 0; y < s_fb_height; y++) {
-        const uint8_t *row = src + (size_t)y * pitch * (bpp == 8 ? s_fb_aa_sy : 1);
+        const uint8_t *row = src + (size_t)y * pitch * (bpp == 8 ? s_fb_aa_sy : sy);
         uint32_t *dst = s_present[next] + (size_t)y * s_fb_width;
 
         if (sx > 1 || sy > 1) {
@@ -226,6 +228,11 @@ void xbox_FramebufferWindowPresentSurface(uint32_t fb_va, uint32_t pitch,
     }
     s_present_idx = next;
     ReleaseSRWLockExclusive(&s_present_lock);
+}
+
+void xbox_FramebufferWindowPresent(uint32_t fb_va, uint32_t pitch)
+{
+    xbox_FramebufferWindowPresentSurface(fb_va, pitch, pitch / s_fb_width, 1, 1);
 }
 
 static int fb_copy_presented_frame(uint32_t *dst)

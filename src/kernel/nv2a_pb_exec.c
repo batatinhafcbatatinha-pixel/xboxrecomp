@@ -737,12 +737,15 @@ static int fetch_attr(const VertexAttr *a, uint32_t index, float out[4])
 
 static uint32_t surface_bpp(void);
 
-/* NV2A stores two samples horizontally, or four in a 2 x 2 block.
- * Clip coordinates remain in pixels. See xemu pgraph.h's AA factor. */
-static unsigned surface_samples_x(void)
-{ unsigned aa = (s_gpu.format >> 12) & 15; return aa == 1 || aa == 2 ? 2 : 1; }
-static unsigned surface_samples_y(void)
-{ return ((s_gpu.format >> 12) & 15) == 2 ? 2 : 1; }
+/* The upstream viewport and clip are already in physical surface pixels.
+ * Raster work must not expand those coordinates again; only scanout resolves
+ * the physical samples back to logical pixels. */
+static unsigned surface_samples_x(void) { return 1; }
+static unsigned surface_samples_y(void) { return 1; }
+static unsigned scanout_samples_x(void)
+{ return s_gpu.aa_sx > 1.5f ? 2 : 1; }
+static unsigned scanout_samples_y(void)
+{ return s_gpu.aa_sy > 1.5f ? 2 : 1; }
 
 static void note_drawn(void)
 {
@@ -753,8 +756,8 @@ static void note_drawn(void)
     s_gpu.drawn_offset = s_gpu.color_offset;
     s_gpu.drawn_pitch = s_gpu.pitch;
     s_gpu.drawn_bpp = surface_bpp();
-    s_gpu.drawn_samples_x = surface_samples_x();
-    s_gpu.drawn_samples_y = surface_samples_y();
+    s_gpu.drawn_samples_x = scanout_samples_x();
+    s_gpu.drawn_samples_y = scanout_samples_y();
     s_gpu.drawn_x = s_gpu.clip_x; s_gpu.drawn_y = s_gpu.clip_y;
     s_gpu.drawn_w = s_gpu.clip_w; s_gpu.drawn_h = s_gpu.clip_h;
 }
@@ -823,8 +826,8 @@ static void dump_surface_bmp(void)
     uint32_t w = drawn ? s_gpu.drawn_w : s_gpu.clip_w;
     uint32_t h = drawn ? s_gpu.drawn_h : s_gpu.clip_h, y, x;
     uint32_t bpp = drawn ? s_gpu.drawn_bpp : surface_bpp();
-    uint32_t sx = drawn ? s_gpu.drawn_samples_x : surface_samples_x();
-    uint32_t sy = drawn ? s_gpu.drawn_samples_y : surface_samples_y();
+    uint32_t sx = drawn ? s_gpu.drawn_samples_x : scanout_samples_x();
+    uint32_t sy = drawn ? s_gpu.drawn_samples_y : scanout_samples_y();
     uint32_t row_bytes, pad, filesz;
     uint8_t hdr[54];
     FILE *f;
@@ -832,6 +835,7 @@ static void dump_surface_bmp(void)
     if (!prefix || !w || !h || (bpp != 2 && bpp != 4) || !offset)
         return;
 
+    w /= sx; h /= sy; cx /= sx; cy /= sy;
     row_bytes = w * 3;
     pad = (4 - (row_bytes & 3)) & 3;
     filesz = 54 + (row_bytes + pad) * h;
@@ -3120,8 +3124,6 @@ static void raster_indexed(uint32_t i0, uint32_t i1, uint32_t i2, uint32_t argb)
 /* Depth buffers, host-side, one per zeta surface the title uses. The real one
  * lives in guest memory in a tiled format nothing here decodes, and nothing
  * the title does reads it back, so a float buffer per zeta offset is enough. */
-#define NV_ZBUF_W 1280   /* 640x480 at 2x2 anti-aliasing */
-#define NV_ZBUF_H 1024
 static struct { uint32_t offset; float *z; } s_zbufs[4];
 static int s_ftrace;            /* frame trace: 0 idle, 2 tracing, 3 done */
 static int s_zbuf_next;
@@ -4317,10 +4319,6 @@ static int transform_vertex(uint32_t index, Nv2aVshOutput *out)
      * movies) and is drawn at w = 1 too; xemu clamps it to 2^64, the same
      * result when a triangle's corners share one w. */
     finish_program_vertex(out);
-    /* The program's viewport is in logical pixels; the surface may be larger
-     * (anti-aliasing). */
-    out->pos[0] *= s_gpu.aa_sx;
-    out->pos[1] *= s_gpu.aa_sy;
     return 1;
 }
 
@@ -5195,10 +5193,12 @@ int nv2a_pb_exec_constant_word(uint32_t method, uint32_t param)
 
 void nv2a_pb_exec_method(uint32_t subch, uint32_t method, uint32_t param)
 {
+    t_exec_thread = 1;
     /* BACK_END_WRITE_SEMAPHORE_RELEASE. The title's pointer already names the
      * semaphore word; SET_SEMAPHORE_OFFSET is not added (in X-Men Legends it
      * held 0xFF000000 at times, which put the write outside guest memory). */
     if (subch == 0 && method == 0x1D70 && s_sem_va) {
+        gpu_surface_sync();
         uint8_t *mem = (uint8_t *)xbox_GetMemoryOffset();
         *(volatile uint32_t *)(mem + s_sem_va) = param;
         return;
@@ -5543,6 +5543,8 @@ void nv2a_pb_exec_method(uint32_t subch, uint32_t method, uint32_t param)
         return;
 
     case NV097_FLIP_STALL: {
+        gpu_surface_sync();
+        s_span_epoch++;
         /* The flip is measured from the vblank the title swapped in (the
          * walk's start, s_walk_vbl); the hold's clock starts here, before
          * the present below: a vsynced present can hold this thread for a
@@ -5590,8 +5592,8 @@ void nv2a_pb_exec_method(uint32_t subch, uint32_t method, uint32_t param)
                 xbox_FramebufferWindowPresentSurface(
                     dma_resolve(done), pitch,
                     s_gpu.drawn_offset ? s_gpu.drawn_bpp : surface_bpp(),
-                    s_gpu.drawn_offset ? s_gpu.drawn_samples_x : surface_samples_x(),
-                    s_gpu.drawn_offset ? s_gpu.drawn_samples_y : surface_samples_y());
+                    s_gpu.drawn_offset ? s_gpu.drawn_samples_x : scanout_samples_x(),
+                    s_gpu.drawn_offset ? s_gpu.drawn_samples_y : scanout_samples_y());
             }
         }
         {
@@ -5955,7 +5957,7 @@ void nv2a_pb_exec_report(void)
         last_ms = now;
     }
     flip_hold_report();
-    fprintf(stderr, "[GPU] surface 0x%08X pitch %u clip %ux%u+%u+%u"
+    fprintf(stderr, "[GPU] surface 0x%08X format %08X pitch %u clip %ux%u+%u+%u"
                     " clears %u | %u unhandled methods (%d distinct)\n",
             s_gpu.color_offset, s_gpu.format, s_gpu.pitch, s_gpu.clip_w, s_gpu.clip_h,
             s_gpu.clip_x, s_gpu.clip_y, s_gpu.clears,

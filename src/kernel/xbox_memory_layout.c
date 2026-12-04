@@ -1699,7 +1699,7 @@ static DWORD WINAPI nv2a_ack_thread(LPVOID param)
                         if (put != last_put)
                             nv2a_pb_scan(put);
                     } else {
-                        /* The segment scan, the default: the bytes between
+                        /* The legacy segment scan: the bytes between
                          * the previous PUT and this one. The pushbuffer is a
                          * ring, so PUT coming back below where it was is a
                          * wrap, not a rewind; the ring's bounds are learned

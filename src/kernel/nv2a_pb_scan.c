@@ -332,6 +332,10 @@ void nv2a_pb_scan(uint32_t put_phys)
     if (s_exec_enabled)
         get_reg = xbox_Nv2aRegPtr(NV2A_USER_DMA_GET);
 
+    if (s_exec_enabled) {
+        extern void nv2a_pb_exec_walk_begin(void);
+        nv2a_pb_exec_walk_begin();
+    }
     pb_consume(mem, put, &words);             /* the method PUT stalled inside */
 
     while (s_get != put) {
@@ -448,25 +452,16 @@ void nv2a_pb_scan(uint32_t put_phys)
     s_tot_segments++;
 }
 
-/* RECOMP_PB_WALK=dma selects the DMA-engine walk above. The default is the
- * segment scan below, which is what the executor did before the walk existed.
- *
- * The walk is the more faithful of the two: it follows JUMPs and ring wraps,
- * keeps its own GET, publishes it before every command, and answers kickoffs
- * mid-walk. That fidelity changes what XDK D3D does. Told exactly how far the
- * GPU has got, D3D's fence code takes its "GPU far behind" path: it patches a
- * software method (NO_OPERATION with a value) into the pushbuffer and sleeps
- * on an event that the GPU's interrupt for that method signals. A runtime that
- * does not deliver that interrupt leaves the title asleep for good -- a title
- * that ran under the segment scan froze on the first screen whose pushbuffer
- * made the walk long enough. So the walk is opt-in, for projects that deliver
- * the GPU's software-method interrupt. */
+/* Execute from the real DMA_GET by default: a segment's learned bounds can
+ * omit initialization and ring-wrap commands, including ordered notifications.
+ * The runtime delivers those notifications through the connected interrupt.
+ * RECOMP_PB_WALK=segment retains the legacy scan for comparison. */
 int nv2a_pb_dma_walk(void)
 {
     static int on = -1;
     if (on < 0) {
         const char *e = getenv("RECOMP_PB_WALK");
-        on = e && !strcmp(e, "dma");
+        on = !e || strcmp(e, "segment") != 0;
     }
     return on;
 }
