@@ -860,7 +860,7 @@ static void asio_list_drivers(void)
     LONG (WINAPI *enumKey)(HKEY, DWORD, LPWSTR, LPDWORD, LPDWORD, LPWSTR, LPDWORD, PFILETIME);
     LONG (WINAPI *getValue)(HKEY, LPCWSTR, LPCWSTR, DWORD, LPDWORD, PVOID, LPDWORD);
     LONG (WINAPI *close)(HKEY);
-    HRESULT (WINAPI *clsidFrom)(LPCOLESTR, LPCLSID);
+    HRESULT (WINAPI *clsidFrom)(const WCHAR *, CLSID *);
     HKEY root;
     g_asio_driver_count = 0;
     if (!adv || !ole)

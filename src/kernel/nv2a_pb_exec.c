@@ -5504,10 +5504,6 @@ void nv2a_pb_exec_method(uint32_t subch, uint32_t method, uint32_t param)
         }
         break;
 
-    case 0x1808:                            /* ARRAY_ELEMENT32: one index */
-        if (s_gpu.prim && s_gpu.idx_count < NV_MAX_INDICES)
-            s_gpu.idx[s_gpu.idx_count++] = param;
-        break;
     case NV097_NO_OPERATION:
         /* Non-zero, it is one of D3D's software methods, which the GPU traps
          * to D3D's interrupt handler on the console. Only the swap's interval

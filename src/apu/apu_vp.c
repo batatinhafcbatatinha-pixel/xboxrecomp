@@ -1385,8 +1385,8 @@ static int voice_get_samples(MCPXAPUState *d, uint32_t v, float samples[][2],
  * the last frame across calls in the voice's filter state.
  * ============================================================ */
 
-/* Pull up to n source samples from the voice; returns how many arrived. */
-static int voice_pull(MCPXAPUState *d, uint16_t v, float out[][2], int n)
+static int voice_resample(MCPXAPUState *d, uint16_t v, float samples[][2],
+                          int requested_num, float rate)
 {
     /* Linear interpolation in place of libsamplerate. `rate` is the output
      * to source ratio the VP's pitch encodes (libsamplerate's src_ratio):

@@ -523,10 +523,6 @@ static DWORD WINAPI fb_thread(LPVOID unused)
     int fb_pinned;
 
     (void)unused;
-    fb_publication_ready();
-    QueryPerformanceFrequency(&poll_frequency);
-    QueryPerformanceCounter(&next_poll);
-
     {
         WNDCLASSA wc;
         memset(&wc, 0, sizeof(wc));
@@ -673,7 +669,6 @@ void xbox_FramebufferWindowStart(void)
 
     if (!getenv("RECOMP_FB_WINDOW") || getenv("RECOMP_HLE_PRIMARY"))
         return;
-    fb_publication_ready();
     if (InterlockedCompareExchange(&s_fb_running, 1, 0) != 0)
         return;
     th = CreateThread(NULL, 0, fb_thread, NULL, 0, NULL);

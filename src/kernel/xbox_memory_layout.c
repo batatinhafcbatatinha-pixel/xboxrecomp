@@ -2733,37 +2733,6 @@ void xbox_GuestCpuStateRestore(const XboxGuestCpuState *s)
     g_fp_control_word = s->fp_control_word; g_fp_cc = s->fp_cc;
 }
 
-void xbox_GuestCpuStateSave(XboxGuestCpuState *s)
-{
-    uint32_t regs[] = {g_eax, g_ecx, g_edx, g_ebx, g_esi, g_edi, g_ebp, g_esp};
-    RecompXmm xmm[] = {g_xmm0, g_xmm1, g_xmm2, g_xmm3, g_xmm4, g_xmm5, g_xmm6, g_xmm7};
-    RecompMmx mm[] = {g_mm0, g_mm1, g_mm2, g_mm3, g_mm4, g_mm5, g_mm6, g_mm7};
-    memcpy(s->gpr, regs, sizeof regs);
-    memcpy(s->xmm, xmm, sizeof xmm);
-    memcpy(s->mm, mm, sizeof mm);
-    memcpy(s->fp_stack, g_fp_stack, sizeof g_fp_stack);
-    s->fs_base = g_fs_base; s->seh_ebp = g_seh_ebp;
-    s->seh_head = g_fs_base ? *(uint32_t *)(g_memory_offset + g_fs_base) : 0;
-    s->fp_top = g_fp_top; s->fp_cmp = g_fp_cmp; s->df = g_df;
-    s->fp_control_word = g_fp_control_word; s->fp_cc = g_fp_cc;
-}
-
-void xbox_GuestCpuStateRestore(const XboxGuestCpuState *s)
-{
-    g_eax = s->gpr[0]; g_ecx = s->gpr[1]; g_edx = s->gpr[2];
-    g_ebx = s->gpr[3]; g_esi = s->gpr[4]; g_edi = s->gpr[5];
-    g_ebp = s->gpr[6]; g_esp = s->gpr[7];
-    g_xmm0 = s->xmm[0]; g_xmm1 = s->xmm[1]; g_xmm2 = s->xmm[2]; g_xmm3 = s->xmm[3];
-    g_xmm4 = s->xmm[4]; g_xmm5 = s->xmm[5]; g_xmm6 = s->xmm[6]; g_xmm7 = s->xmm[7];
-    g_mm0 = s->mm[0]; g_mm1 = s->mm[1]; g_mm2 = s->mm[2]; g_mm3 = s->mm[3];
-    g_mm4 = s->mm[4]; g_mm5 = s->mm[5]; g_mm6 = s->mm[6]; g_mm7 = s->mm[7];
-    memcpy(g_fp_stack, s->fp_stack, sizeof g_fp_stack);
-    g_fs_base = s->fs_base; g_seh_ebp = s->seh_ebp;
-    if (g_fs_base) *(uint32_t *)(g_memory_offset + g_fs_base) = s->seh_head;
-    g_fp_top = s->fp_top; g_fp_cmp = s->fp_cmp; g_df = s->df;
-    g_fp_control_word = s->fp_control_word; g_fp_cc = s->fp_cc;
-}
-
 /* ICALL trace ring buffer */
 volatile uint32_t g_icall_trace[16] = {0};
 volatile uint32_t g_icall_trace_idx = 0;

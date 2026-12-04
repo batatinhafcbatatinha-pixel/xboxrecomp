@@ -2060,17 +2060,3 @@ static void mixer_render(int16_t frame_buf[][2], int num_samples)
     }
     LeaveCriticalSection(&g_mixer_cs);
 }
-
-/* Native DirectSound: install the voice mixer and run the frame thread (the
- * title never starts the APU through its registers in that mode). */
-void mcpx_apu_hle_start(void (*voices)(float mixbins[NUM_MIXBINS][NUM_SAMPLES_PER_FRAME]))
-{
-    g_apu_hle_voices = voices;
-    if (g_state) {
-        qemu_mutex_lock(&g_state->lock);
-        g_state->pause_requested = false;
-        qemu_cond_signal(&g_state->cond);
-        qemu_mutex_unlock(&g_state->lock);
-    }
-    fprintf(stderr, "[APU] native DirectSound mixer started\n");
-}

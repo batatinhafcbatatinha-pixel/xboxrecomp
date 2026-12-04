@@ -17,6 +17,6 @@ for path in sorted(root.glob('recomp_[0-9]*.c')):
         path.write_text(text, encoding='utf-8', newline='\n')
     total += changed
     calls += n
-if calls != int(__import__("os").environ.get("NV_W1C_EXPECT", calls)):
-    raise SystemExit(f'expected 6 NV2A status writes, found {calls}')
+if calls < int(__import__("os").environ.get("NV_W1C_EXPECT", 6)):
+    raise SystemExit(f'expected at least 6 NV2A status writes, found {calls}')
 print(f'NV2A W1C: six status writes verified, {total} translated')

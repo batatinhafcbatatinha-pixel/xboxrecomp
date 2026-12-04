@@ -1022,11 +1022,6 @@ static void bridge_PsCreateSystemThreadEx(void)
                             "worker 0x%08X (ctx=0x%08X, stack top 0x%08X)\n",
                             start_routine, start_context1, stack_top);
                     fflush(stderr);
-                    if (xbox_handle_ptr && th) {
-                        bridge_write_handle(xbox_handle_ptr, th);
-                        fprintf(stderr, "  [KERNEL] PsCreateSystemThreadEx: thread handle token=0x%08X\n",
-                                BRIDGE_MEM32(xbox_handle_ptr));
-                    }
                 }
             }
         } else {
@@ -3769,8 +3764,8 @@ static void kernel_vblank_tick(void)
     if (kernel_vblank_mode() != XBOX_VBLANK_TICK)
         return;
 
-    now = qpc_now();
-    if (now < g_vblank_next)
+    now = (long long)GetTickCount64();
+    if (now < next_ms)
         return;
     next_ms = now + 16;                       /* ~60 Hz */
     /* The rate it really runs at (the 10 ms Sleep makes it nearer 50 Hz),
@@ -4304,7 +4299,6 @@ static DWORD WINAPI kernel_timer_thread(LPVOID unused)
             kernel_fire_timers(kernel_timer_clock_ms(), &timer_due);
             guest_cpu_callback_leave(cpu_token);
         }
-        guest_cpu_callback_leave(cpu_token);
     }
 
 #ifdef _WIN32

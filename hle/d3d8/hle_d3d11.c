@@ -1,7 +1,7 @@
 #include "hle_game.h"
 #if HLE_GAME == HLE_GAME_BLACK
 // Adapted generic renderer; Black bindings verified in analysis/native-gpu-bindings.json.
-#else /* street1 street2 mka */
+#else
 #endif /* HLE_GAME */
 /*
  * Native D3D11 backend for the D3D8 HLE layer -- shadow mode.
@@ -70,7 +70,15 @@ static int hle_present_trace_enabled(void)
 
 /* ---------------------------------------------------------------- window */
 
+#if HLE_GAME == HLE_GAME_BLACK
 extern void xbox_FramebufferKeyEvent(int vk, int down);
+#else /* street1 street2 mka */
+void xbox_FramebufferKeyEvent(int vk, int down)
+{
+    (void)vk;
+    (void)down;
+}
+#endif /* HLE_GAME */
 extern volatile int xbox_nv2a_draw_disabled;
 
 #ifdef _WIN32

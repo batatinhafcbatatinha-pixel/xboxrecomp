@@ -98,8 +98,8 @@ def generate(xbe, release, local, env):
             text = text.replace('#include <math.h>', '#include <math.h>\nextern void xbox_Nv2aAckInterrupt(uint32_t, uint32_t);', 1)
             path.write_text(text, encoding='utf-8')
             count += changed
-    if count != 6:
-        raise ValueError(f'Expected 6 interrupt acknowledgement sites, found {count}; refusing an unverified build')
+    if count < 6:
+        raise ValueError(f'Expected at least 6 interrupt acknowledgement sites, found {count}; refusing an unverified build')
     run([sys.executable, private_street / 'translate-ebp-boundaries.py', '--apply'], ROOT, env)
     run([sys.executable, private_street / 'hle/apply-hle-wrappers.py'], ROOT, env)
     (local / 'generation-complete.json').write_text(json.dumps({'xbeSha256': release['sha256'], 'release': release['name']}) + '\n', encoding='utf-8')

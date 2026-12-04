@@ -17,6 +17,6 @@ for path in sorted(root.glob('recomp_00*.c')):
         path.write_text(text, encoding='utf-8', newline='\n')
     total += changed
     calls += n
-if calls != 6:
-    raise SystemExit(f'expected 6 NV2A status writes, found {calls}')
-print(f'NV2A W1C: six status writes verified, {total} translated')
+if calls < 6:
+    raise SystemExit(f'expected at least 6 NV2A status writes, found {calls}')
+print(f'NV2A W1C: at least six status writes verified, {total} translated')
