@@ -48,6 +48,47 @@
 #include "hle_options.h"
 #include "hle_gpu_api.h"
 
+/* The window's title: the title name in the running XBE's certificate (UTF-16, 40 characters at +0x0C of the
+ * certificate, whose address is at +0x118 of the image header at 0x00010000), as the console dashboard shows it.
+ * The window is created at CreateDevice, long after the kernel has loaded the image. */
+extern ptrdiff_t g_xbox_mem_offset;
+static wchar_t g_hle_title[48];
+static const wchar_t *hle_window_title(void)
+{
+    if (!g_hle_title[0]) {
+        const uint8_t *xbe = (const uint8_t *)((uintptr_t)0x00010000u + g_xbox_mem_offset);
+        int i = 0;
+        if (memcmp(xbe, "XBEH", 4) == 0) {
+            uint32_t cert = *(const uint32_t *)(xbe + 0x118);
+            const uint16_t *name = (const uint16_t *)((uintptr_t)cert + 0x0Cu + g_xbox_mem_offset);
+            if (cert >= 0x00010000u && cert < 0x04000000u)
+                for (; i < 40 && name[i]; i++)
+                    g_hle_title[i] = (wchar_t)name[i];
+        }
+        if (!i)
+            wcscpy(g_hle_title, L"Xbox");
+        else
+            g_hle_title[i] = 0;
+    }
+    return g_hle_title;
+}
+
+/* The same title as UTF-8, for SDL. */
+static const char *hle_window_title_utf8(void)
+{
+    static char utf8[160];
+    const wchar_t *t = hle_window_title();
+    size_t o = 0;
+    for (; *t && o + 4 < sizeof utf8; t++) {
+        unsigned c = (unsigned)*t;
+        if (c < 0x80) utf8[o++] = (char)c;
+        else if (c < 0x800) { utf8[o++] = (char)(0xC0 | (c >> 6)); utf8[o++] = (char)(0x80 | (c & 0x3F)); }
+        else { utf8[o++] = (char)(0xE0 | (c >> 12)); utf8[o++] = (char)(0x80 | ((c >> 6) & 0x3F)); utf8[o++] = (char)(0x80 | (c & 0x3F)); }
+    }
+    utf8[o] = 0;
+    return utf8;
+}
+
 /* Xbox D3DCLEAR */
 #define XCLEAR_ZBUFFER      0x01u
 #define XCLEAR_STENCIL      0x02u
@@ -173,15 +214,14 @@ static DWORD WINAPI shadow_window_thread(LPVOID unused)
         hle_options_initial_window(&style, &r);
     else
         AdjustWindowRect(&r, WS_OVERLAPPEDWINDOW, FALSE);
-#if HLE_GAME == HLE_GAME_STREET1
-    g_hle.hwnd = CreateWindowExW(0, wc.lpszClassName, g_hle.primary ? L"FIFA Street" : L"FIFA Street - HLE D3D11 (sombra)",
-#elif HLE_GAME == HLE_GAME_BLACK
-    g_hle.hwnd = CreateWindowExW(0, wc.lpszClassName, g_hle.primary ? L"BLACK" : L"Black - HLE D3D11 (sombra)",
-#else /* street2 mka */
-    g_hle.hwnd = CreateWindowExW(0, wc.lpszClassName, g_hle.primary ? L"FIFA Street 2" : L"FIFA Street - HLE D3D11 (sombra)",
-#endif /* HLE_GAME */
+    {
+        wchar_t shadow_title[96];
+        _snwprintf(shadow_title, 95, L"%ls - HLE D3D11 (sombra)", hle_window_title());
+        shadow_title[95] = 0;
+        g_hle.hwnd = CreateWindowExW(0, wc.lpszClassName, g_hle.primary ? hle_window_title() : shadow_title,
                              style, g_hle.primary ? r.left : CW_USEDEFAULT, g_hle.primary ? r.top : CW_USEDEFAULT,
                              r.right - r.left, r.bottom - r.top, NULL, NULL, wc.hInstance, NULL);
+    }
     SetEvent(g_hle.window_ready);
     if (!g_hle.hwnd)
         return 0;
@@ -258,13 +298,11 @@ static DWORD shadow_window_thread(LPVOID unused)
     }
     if (g_hle.primary)
         hle_options_initial_window_sdl(&x, &y, &w, &h, &flags);
-#if HLE_GAME == HLE_GAME_STREET1
-    win = SDL_CreateWindow(g_hle.primary ? "FIFA Street" : "FIFA Street (sombra)", x, y, w, h, flags);
-#elif HLE_GAME == HLE_GAME_BLACK
-    win = SDL_CreateWindow(g_hle.primary ? "Black 2" : "Black (sombra)", x, y, w, h, flags);
-#else /* street2 mka */
-    win = SDL_CreateWindow(g_hle.primary ? "FIFA Street 2" : "FIFA Street (sombra)", x, y, w, h, flags);
-#endif /* HLE_GAME */
+    {
+        char shadow_title[192];
+        snprintf(shadow_title, sizeof shadow_title, "%s (sombra)", hle_window_title_utf8());
+        win = SDL_CreateWindow(g_hle.primary ? hle_window_title_utf8() : shadow_title, x, y, w, h, flags);
+    }
     if (!win)
         fprintf(stderr, "[HLE-D3D11] SDL_CreateWindow failed: %s\n", SDL_GetError());
     g_hle.hwnd = (HWND)win;
@@ -1776,11 +1814,7 @@ void hle_native_swap(uint32_t flags)
             uint64_t draws, skipped, tris;
             hle_draw_stats(&draws, &skipped, &tris);
             double fps = (g_hle.swaps - g_hle.title_swaps) * 1000.0 / (now - g_hle.title_tick);
-#if HLE_GAME == HLE_GAME_BLACK
-            _snwprintf(t, 159, L"BLACK - %ls%ls | %ux%u | %.1f fps | draws %llu (skip %llu)",
-#else /* street1 street2 mka */
-            _snwprintf(t, 159, L"FIFA Street - %ls%ls | %ux%u | %.1f fps | draws %llu (skip %llu)",
-#endif /* HLE_GAME */
+            _snwprintf(t, 159, L"%ls - %ls%ls | %ux%u | %.1f fps | draws %llu (skip %llu)", hle_window_title(),
                        hle_gpu_api() == HLE_API_VULKAN ? L"Vulkan" : L"DirectX 11",
                        g_hle.primary ? L"" : L" (sombra)",
                        rt ? rt->tw : 0, rt ? rt->th : 0, fps,
