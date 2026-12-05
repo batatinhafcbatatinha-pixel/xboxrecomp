@@ -132,7 +132,8 @@ def play(root, extra, env):
         executable = root / '.local/build' / target
         command = [executable, *extra]
         for key in ('HLE_PRIMARY', 'HLE_NOGPU', 'AUDIO_NATIVE', 'DS_NATIVE', 'INPUT_NATIVE',
-                    'VBLANK', 'TITLE_KEVENTS', 'PORT_GUEST_LOCK', 'KEYBOARD'):
+                    'VBLANK', 'TITLE_KEVENTS', 'PORT_GUEST_LOCK', 'KEYBOARD',
+                    'HEAP_RECLAIM'):  # freed contiguous memory comes back (textures reloaded per level)
             env['RECOMP_' + key] = '1'
         env['RECOMP_GPU'] = 'd3d11'
     if not executable.is_file():

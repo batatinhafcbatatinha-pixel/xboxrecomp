@@ -110,3 +110,7 @@ Image ends 0x0095A000: kernel data 0x00960000, stack 0x00970000 (6 MB), heap fro
   - run-test.ps1 -Show (janela visível). Teclado pelo MCP é instantâneo demais (perde toques); usar -LiveInputFile.
   - Abertos: [UNRESOLVED] 0x0039F59B na luta; fundo branco na tela da torre; vídeo 22-24 fps (testar
     RECOMP_GUEST_SMP=1); iluminação FFP (normal ignorada); áudio não ouvido; título da janela ainda "FIFA Street".
+- 2026-12-05: build from main reaches the Arcade fight again (CPU at max, 60 fps). The run had stopped while the
+  first fight loaded: the kernel's contiguous arena (64 MB) only gives freed blocks back under
+  `RECOMP_HEAP_RECLAIM`, and every texture/vertex-buffer reload filled it (8192 allocs, 0 frees). The profile
+  (`run-test.ps1`, `tools/posix/profile.py`) now sets it; peak 25 MB.

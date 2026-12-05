@@ -19,6 +19,9 @@ $profile = [ordered]@{
     RECOMP_VBLANK='1'
     RECOMP_TITLE_KEVENTS='1'; RECOMP_PORT_GUEST_LOCK='1'; RECOMP_GPU='d3d11'; RECOMP_KEYBOARD='1'
     RECOMP_OPTIONS='0'; RECOMP_LANGUAGE='1'
+    # Freed contiguous memory comes back: each fight loads its textures and vertex buffers again, and without
+    # this the 64 MB window runs out while the first fight loads.
+    RECOMP_HEAP_RECLAIM='1'
 }
 if (-not $Legacy) {
     $profile.RECOMP_AUDIO_NATIVE='1'; $profile.RECOMP_DS_NATIVE='1'; $profile.RECOMP_INPUT_NATIVE='1'
