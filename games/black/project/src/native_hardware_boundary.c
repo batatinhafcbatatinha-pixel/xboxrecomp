@@ -41,14 +41,24 @@ void xbox_FramebufferWindowSetTitle(const uint16_t *name, int count) {
  * the kernel's display-mode notifications have nothing to drive. */
 void xbox_FramebufferWindowSet(uint32_t address, uint32_t pitch) { (void)address; (void)pitch; }
 void xbox_FramebufferWindowStart(void) {}
+/* The NV2A executor's present and statistics calls (src/kernel/nv2a_pb_exec.c) are unreachable natively too. */
+void xbox_FramebufferWindowPresentSurface(uint32_t fb_va, uint32_t pitch, uint32_t bpp, uint32_t sx, uint32_t sy) {
+    (void)fb_va; (void)pitch; (void)bpp; (void)sx; (void)sy; unsupported("xbox_FramebufferWindowPresentSurface");
+}
+void xbox_FramebufferWindowSetAA(uint32_t sy) { (void)sy; }
+void xbox_FramebufferWindowFrameStats(uint32_t draws) { (void)draws; }
 int xbox_VideoIsPlaying(void) { unsupported("xbox_VideoIsPlaying"); return 0; }
 int xbox_VideoPlayFile(const char *path) { (void)path; unsupported("xbox_VideoPlayFile"); return 0; }
 
-/* Keyboard state from the native renderer's window, for pad 0 (xboxrecomp usb_gamepad.c / xinput_device.c). */
-static volatile unsigned char s_key_down[256];
+/* Keyboard state from the native renderer's window goes to the runtime's keyboard (src/input/keyboard.c), which
+ * pad 0 reads through xinput_device.c. */
+void xbox_InputKeySet(int vk, int down);
+void xbox_InputKeysClear(void);
 void black_key_event(int key, int down)
 {
-    if (key < 0) { memset((void *)s_key_down, 0, sizeof s_key_down); return; }   /* focus lost */
-    if (key < 256) s_key_down[key] = (unsigned char)(down != 0);
+    if (key < 0) { xbox_InputKeysClear(); return; }   /* focus lost */
+    if (key < 256) xbox_InputKeySet(key, down != 0);
 }
-int xbox_FramebufferKeyDown(int vk) { return (unsigned)vk <= 255 && s_key_down[vk] != 0; }
+/* No OHCI controller in the native host: no guest address belongs to it. */
+int xbox_OhciOwnsAddress(uint32_t xbox_va) { (void)xbox_va; return 0; }
+int xbox_OhciHandleMmio(void *ctx, uint32_t xbox_va) { (void)ctx; (void)xbox_va; return 0; }

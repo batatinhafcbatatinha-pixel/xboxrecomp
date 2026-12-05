@@ -33,7 +33,8 @@ def defined_names():
         if path in (STUBS, OUT):
             continue
         # wrap_native_gpu.py renames GPU-bound bodies to *_gpu_original; the wrapper keeps the plain name.
-        names.update(re.findall(r'^void (sub_[0-9A-F]{8})(?:_gpu_original)?(?:_gen)?\(void\)\s*\{?\s*$',
+        # A body may also be one line (the translator's "translation failed" body).
+        names.update(re.findall(r'^void (sub_[0-9A-F]{8})(?:_gpu_original)?(?:_gen)?\(void\)\s*(?:\{.*)?$',
                                 path.read_text(encoding='utf-8'), re.M))
     return names
 
@@ -97,6 +98,17 @@ def main():
                 data_seeds.add(v)
     worklist += sorted(data_seeds)
     defined = defined_names()
+    # Direct calls and tail jumps of the main translation whose target has no body: the disassembly can find a
+    # caller (as a call target) without its callee, which then is only reachable from here.
+    direct = re.compile(r'\b(sub_([0-9A-F]{8}))\b')  # calls, tail jumps and RECOMP_ABI_CALL targets
+    main_refs = set()
+    for path in GEN.glob('recomp_*.c'):
+        if path in (STUBS, OUT):
+            continue
+        for name, a in set(direct.findall(path.read_text(encoding='utf-8', errors='replace'))):
+            if name not in defined:
+                main_refs.add(name)
+                worklist.append(int(a, 16))
     seen, accepted, rejected, bodies = set(), [], [], []
     while worklist:
         start = worklist.pop()
@@ -156,7 +168,8 @@ def main():
         referenced.update(re.findall(r'\b(sub_[0-9A-F]{8})\b', body))
     stubbed = dict(STUB_RE.findall(stub_text))
     keep = {n: a for n, a in stubbed.items() if n not in defined}
-    for name in referenced - defined:
+    # Names the main translation calls but nothing defines (some are data decoded as code) also get one.
+    for name in (referenced | main_refs) - defined:
         keep.setdefault(name, name[4:])
     stub_lines = ['#include "recomp_funcs.h"', '#include <stdlib.h>', '#include <stdio.h>']
     stub_lines += [f'void {n}(void) {{ fprintf(stderr, "Black: missing direct target 0x{a}\\n"); abort(); }}'

@@ -20,9 +20,17 @@ endif()
 if(BLACK_BUILD_NATIVE_HOST AND NOT BLACK_BUILD_COMPAT_HOST)
   add_subdirectory("${XBOXRECOMP_DIR}/src/platform" "${CMAKE_BINARY_DIR}/platform")
   add_subdirectory("${XBOXRECOMP_DIR}/src/kernel" "${CMAKE_BINARY_DIR}/kernel")
-  get_target_property(BLACK_KERNEL_SOURCES xbox_kernel SOURCES)
-  list(FILTER BLACK_KERNEL_SOURCES EXCLUDE REGEX "nv2a_.*\\.c$")
-  set_property(TARGET xbox_kernel PROPERTY SOURCES ${BLACK_KERNEL_SOURCES})
+  # Since the upstream v0.18 merge the kernel calls the APU, keyboard and NV2A executor directly; the native host
+  # builds them too (they stay idle: the native hardware boundary takes the game's GPU and sound). There is no USB
+  # controller (native_hardware_boundary.c answers the kernel's OHCI questions), so the kernel's link to it goes.
+  add_subdirectory("${XBOXRECOMP_DIR}/src/input" "${CMAKE_BINARY_DIR}/input")
+  add_subdirectory("${XBOXRECOMP_DIR}/src/apu" "${CMAKE_BINARY_DIR}/apu")
+  get_target_property(BLACK_KERNEL_LIBS xbox_kernel LINK_LIBRARIES)
+  list(REMOVE_ITEM BLACK_KERNEL_LIBS xbox_usb)
+  set_property(TARGET xbox_kernel PROPERTY LINK_LIBRARIES ${BLACK_KERNEL_LIBS})
+  get_target_property(BLACK_KERNEL_LIBS xbox_kernel INTERFACE_LINK_LIBRARIES)
+  list(FILTER BLACK_KERNEL_LIBS EXCLUDE REGEX "xbox_usb")
+  set_property(TARGET xbox_kernel PROPERTY INTERFACE_LINK_LIBRARIES ${BLACK_KERNEL_LIBS})
   # Native DirectSound output (project/src/native_d3d/black_dsound.c) goes to the host through XAudio2.
   add_executable(black_native src/main.c src/native_hardware_boundary.c "${XBOXRECOMP_DIR}/src/apu/apu_xaudio2.c"
     "${XBOXRECOMP_DIR}/src/usb/usb_gamepad.c" "${XBOXRECOMP_DIR}/src/input/xinput_device.c")
